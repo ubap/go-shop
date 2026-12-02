@@ -4,12 +4,7 @@
     import { afterNavigate } from '$app/navigation';
     import { flip } from 'svelte/animate';
     import { slide, fade, fly } from 'svelte/transition';
-
-    interface Item {
-        id: number;
-        name: string;
-        completed: boolean;
-    }
+    import type { Item } from '$lib/types';
 
     let initialData: Item[] = [];
     if (typeof window !== 'undefined' && window.__INITIAL_DATA__) {
