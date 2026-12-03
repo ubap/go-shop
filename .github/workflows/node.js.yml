@@ -14,7 +14,7 @@ jobs:
   # Job 1: Build and test the frontend
   frontend-ci:
     name: Frontend CI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     defaults:
       run:
@@ -57,7 +57,7 @@ jobs:
   # Job 2: Build and test the backend
   backend-ci:
     name: Backend CI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: ./backend
