@@ -111,6 +111,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		fmt.Printf("Upgrade error: %v\n", err)
+		return
+	}
 	defer func(conn *websocket.Conn) {
 		fmt.Printf("Closing connection: %v\n", conn.RemoteAddr())
 		err := conn.Close()
@@ -118,10 +122,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			fmt.Printf("Error closing websocket connection: %v\n", conn.RemoteAddr())
 		}
 	}(conn)
-	if err != nil {
-		fmt.Printf("Upgrade error: %v\n", err)
-		return
-	}
 
 	// LOCK the rooms map to check/create safely
 	roomsMu.Lock()
