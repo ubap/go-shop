@@ -26,6 +26,8 @@ dev:
 test: build
 	@echo "==> Running Svelte check (TypeScript & A11y)..."
 	npm run check
+	@echo "==> Running UI tests (Vitest + Playwright)..."
+	npm test
 
 .PHONY: clean
 clean:
