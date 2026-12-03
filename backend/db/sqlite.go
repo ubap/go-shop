@@ -141,7 +141,7 @@ func (s *SqliteStore) GetItemsForBasket(basketKey string) ([]Item, error) {
 		return nil, fmt.Errorf("invalid basket key")
 	}
 	// Initialize an empty slice so we return [] instead of null in JSON
-	var items []Item
+	items := make([]Item, 0)
 
 	query := `
 		SELECT id, title, completed, status

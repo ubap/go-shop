@@ -1,6 +1,7 @@
 package db
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,33 @@ func Test_ValidateInput(t *testing.T) {
 
 		_, err = store.GetItemsForBasket(uuidV1Key)
 		require.Error(t, err)
+	})
+}
+
+func Test_EmptyBasket(t *testing.T) {
+	t.Run("Basket without items is serialized as [] and not null", func(t *testing.T) {
+		store := setup(t)
+
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+
+		data, err := json.Marshal(items)
+		require.NoError(t, err)
+		require.JSONEq(t, "[]", string(data))
+	})
+
+	t.Run("Basket with all items deleted is serialized as []", func(t *testing.T) {
+		store := setup(t)
+
+		id, _ := store.AddItemToBasket(basket1Key, "Item 1")
+		require.NoError(t, store.(*TestStore).SqliteStore.DeleteItem(basket1Key, id))
+
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+
+		data, err := json.Marshal(items)
+		require.NoError(t, err)
+		require.JSONEq(t, "[]", string(data))
 	})
 }
 
