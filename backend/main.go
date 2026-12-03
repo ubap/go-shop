@@ -107,6 +107,7 @@ func SPAHandler() http.HandlerFunc {
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	basketID := r.URL.Query().Get("id")
 	if basketID == "" {
+		http.Error(w, "missing basket id", http.StatusBadRequest)
 		return
 	}
 
