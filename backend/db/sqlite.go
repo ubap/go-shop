@@ -23,7 +23,7 @@ func (s *SqliteStore) AddItemToBasket(basketKey string, title string) (int64, er
 	if !s.validateItemTitle(title) {
 		return 0, fmt.Errorf("invalid item title")
 	}
-	if !s.validateBasketKey(basketKey) {
+	if !IsValidBasketKey(basketKey) {
 		return 0, fmt.Errorf("invalid basket key")
 	}
 
@@ -63,7 +63,7 @@ func (s *SqliteStore) AddItemToBasket(basketKey string, title string) (int64, er
 }
 
 func (s *SqliteStore) SetItemCompletion(basketKey string, id int64, completed bool) error {
-	if !s.validateBasketKey(basketKey) {
+	if !IsValidBasketKey(basketKey) {
 		return fmt.Errorf("invalid basket key")
 	}
 
@@ -89,7 +89,7 @@ func (s *SqliteStore) SetItemCompletion(basketKey string, id int64, completed bo
 }
 
 func (s *SqliteStore) DeleteItem(basketKey string, itemId int64) error {
-	if !s.validateBasketKey(basketKey) {
+	if !IsValidBasketKey(basketKey) {
 		return fmt.Errorf("invalid basket key")
 	}
 
@@ -113,7 +113,7 @@ func (s *SqliteStore) DeleteItem(basketKey string, itemId int64) error {
 }
 
 func (s *SqliteStore) RestoreItem(basketKey string, itemId int64) error {
-	if !s.validateBasketKey(basketKey) {
+	if !IsValidBasketKey(basketKey) {
 		return fmt.Errorf("invalid basket key")
 	}
 
@@ -137,7 +137,7 @@ func (s *SqliteStore) RestoreItem(basketKey string, itemId int64) error {
 }
 
 func (s *SqliteStore) GetItemsForBasket(basketKey string) ([]Item, error) {
-	if !s.validateBasketKey(basketKey) {
+	if !IsValidBasketKey(basketKey) {
 		return nil, fmt.Errorf("invalid basket key")
 	}
 	// Initialize an empty slice so we return [] instead of null in JSON
@@ -167,7 +167,8 @@ func (s *SqliteStore) validateItemTitle(title string) bool {
 	return true
 }
 
-func (s *SqliteStore) validateBasketKey(key string) bool {
+// IsValidBasketKey reports whether key is a valid UUID v4 basket identifier.
+func IsValidBasketKey(key string) bool {
 	parsed, err := uuid.Parse(key)
 	if err != nil {
 		return false
