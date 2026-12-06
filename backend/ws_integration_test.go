@@ -1,0 +1,142 @@
+package main
+
+import (
+	"go-shop/backend/db"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
+)
+
+func startWSServer(t *testing.T) string {
+	t.Helper()
+
+	prevStore := store
+	s, err := db.NewSqliteStore(":memory:")
+	require.NoError(t, err)
+	store = s
+	t.Cleanup(func() {
+		store = prevStore
+		_ = s.Close()
+		roomsMu.Lock()
+		rooms = make(map[string]*BasketRoom)
+		roomsMu.Unlock()
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(handleWebSocket))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+}
+
+func readList(t *testing.T, conn *websocket.Conn) []db.Item {
+	t.Helper()
+
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
+	var msg S2CMessage
+	require.NoError(t, conn.ReadJSON(&msg))
+	require.Equal(t, S2CFullList, msg.Type)
+	return msg.Items
+}
+
+func dialBasket(t *testing.T, wsURL, id string) *websocket.Conn {
+	t.Helper()
+
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL+"?id="+id, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	// Drain initial full_list so joinRoom has finished before commands are sent.
+	readList(t, conn)
+	return conn
+}
+
+func sendCommand(t *testing.T, conn *websocket.Conn, cmd C2SMessage) {
+	t.Helper()
+	require.NoError(t, conn.WriteJSON(cmd))
+}
+
+func Test_WebSocketIntegration(t *testing.T) {
+	t.Run("Syncs add, complete, delete, and restore between two clients", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+		c2 := dialBasket(t, wsURL, testBasketID)
+
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, ItemName: "  Milk  "})
+		items1 := readList(t, c1)
+		items2 := readList(t, c2)
+		require.Len(t, items1, 1)
+		require.Equal(t, "Milk", items1[0].Title)
+		require.False(t, items1[0].Completed)
+		require.Equal(t, items1, items2)
+
+		itemID := items1[0].ID
+		sendCommand(t, c2, C2SMessage{Type: C2SSetItemCompletion, Id: itemID, Completed: true})
+		items1 = readList(t, c1)
+		items2 = readList(t, c2)
+		require.True(t, items1[0].Completed)
+		require.Equal(t, items1, items2)
+
+		sendCommand(t, c1, C2SMessage{Type: C2SDeleteItem, Id: itemID})
+		require.Empty(t, readList(t, c1))
+		require.Empty(t, readList(t, c2))
+
+		sendCommand(t, c1, C2SMessage{Type: C2SRestoreItem, Id: itemID})
+		items1 = readList(t, c1)
+		items2 = readList(t, c2)
+		require.Len(t, items1, 1)
+		require.Equal(t, "Milk", items1[0].Title)
+		require.Equal(t, items1, items2)
+	})
+
+	t.Run("Isolates items between different baskets", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+		c2 := dialBasket(t, wsURL, "afde3d43-b023-42dd-80bb-9bf36d09d83c")
+
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, ItemName: "Apples"})
+		items1 := readList(t, c1)
+		require.Len(t, items1, 1)
+		require.Equal(t, "Apples", items1[0].Title)
+
+		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, ItemName: "Bananas"})
+		items2 := readList(t, c2)
+		require.Len(t, items2, 1)
+		require.Equal(t, "Bananas", items2[0].Title)
+	})
+
+	t.Run("Keeps room alive until last client disconnects", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+		c2 := dialBasket(t, wsURL, testBasketID)
+
+		require.NoError(t, c1.Close())
+		require.Eventually(t, func() bool {
+			roomsMu.Lock()
+			defer roomsMu.Unlock()
+			room, ok := rooms[testBasketID]
+			if !ok {
+				return false
+			}
+			room.mu.Lock()
+			defer room.mu.Unlock()
+			return len(room.clients) == 1
+		}, time.Second, 10*time.Millisecond)
+
+		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, ItemName: "Eggs"})
+		items := readList(t, c2)
+		require.Len(t, items, 1)
+		require.Equal(t, "Eggs", items[0].Title)
+
+		require.NoError(t, c2.Close())
+		require.Eventually(t, func() bool {
+			roomsMu.Lock()
+			defer roomsMu.Unlock()
+			_, ok := rooms[testBasketID]
+			return !ok
+		}, time.Second, 10*time.Millisecond)
+	})
+}
