@@ -33,11 +33,12 @@ func (b *BasketRoom) LogInUser(conn *websocket.Conn) {
 	conn.WriteJSON(S2CMessage{Type: S2CFullList, Items: basketItems})
 }
 
-func (b *BasketRoom) Remove(conn *websocket.Conn) {
+func (b *BasketRoom) Remove(conn *websocket.Conn) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	delete(b.clients, conn)
+	return len(b.clients)
 }
 
 func (b *BasketRoom) Broadcast(msg S2CMessage) {

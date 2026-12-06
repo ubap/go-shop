@@ -104,6 +104,38 @@ func SPAHandler() http.HandlerFunc {
 	}
 }
 
+func joinRoom(basketID string, conn *websocket.Conn) *BasketRoom {
+	roomsMu.Lock()
+	defer roomsMu.Unlock()
+
+	room, exists := rooms[basketID]
+	if !exists {
+		room = &BasketRoom{
+			basketKey: basketID,
+			clients:   make(map[*websocket.Conn]bool),
+			store:     store,
+		}
+		rooms[basketID] = room
+		fmt.Printf("Created new basket: %s\n", basketID)
+	}
+	room.LogInUser(conn)
+	return room
+}
+
+func leaveRoom(basketID string, conn *websocket.Conn) {
+	roomsMu.Lock()
+	defer roomsMu.Unlock()
+
+	room, exists := rooms[basketID]
+	if !exists {
+		return
+	}
+	if room.Remove(conn) == 0 {
+		delete(rooms, basketID)
+		fmt.Printf("Removed empty basket: %s\n", basketID)
+	}
+}
+
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	basketID := r.URL.Query().Get("id")
 	if !db.IsValidBasketKey(basketID) {
@@ -124,29 +156,14 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}(conn)
 
-	// LOCK the rooms map to check/create safely
-	roomsMu.Lock()
-	room, exists := rooms[basketID]
-	if !exists {
-		// Lazy Initialization: Create the basket because someone arrived
-		room = &BasketRoom{
-			basketKey: basketID,
-			clients:   make(map[*websocket.Conn]bool),
-			store:     store,
-		}
-		rooms[basketID] = room
-		fmt.Printf("Created new basket: %s\n", basketID)
-	}
-	roomsMu.Unlock()
-
-	room.LogInUser(conn)
+	room := joinRoom(basketID, conn)
+	defer leaveRoom(basketID, conn)
 
 	// Listen for updates...
 	for {
 		var msg C2SMessage
 		if err := conn.ReadJSON(&msg); err != nil {
 			fmt.Printf("Error reading from client: %s\n", err)
-			room.Remove(conn)
 			break
 		}
 
