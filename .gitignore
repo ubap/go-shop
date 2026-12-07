@@ -36,7 +36,6 @@ logs.txt
 /target/
 target/
 dist/
-db/
 
 /frontend/node_modules
 
