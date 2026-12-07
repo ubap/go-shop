@@ -12,6 +12,39 @@ Test:
 npm test
 ```
 
+# Build & Deploy
+
+Build a single self-contained binary (embeds `backend/dist/`):
+```bash
+make build
+```
+
+Run the binary on any host (default port `9090`):
+```bash
+./backend/target/goShop -p 9090
+```
+
+Deploy to any Linux server over SSH (`make deploy` builds the frontend first and then runs `backend/deploy.sh` with `CGO_ENABLED=0` for a static binary compatible with both glibc and musl/Alpine):
+```bash
+REMOTE_HOST=example.com \
+REMOTE_PATH=/root/go-shop \
+STOP_CMD="rc-service goshop stop" \
+START_CMD="rc-service goshop start" \
+make deploy
+```
+
+Available `backend/deploy.sh` environment variables:
+- `REMOTE_HOST` *(required)* — remote hostname or IP
+- `REMOTE_PATH` *(required)* — remote directory where the binary is uploaded
+- `REMOTE_USER` *(default: `root`)* — SSH username
+- `REMOTE_PORT` *(default: `22`)* — SSH port
+- `SSH_KEY` *(optional)* — path to SSH private key (`-i`)
+- `TARGET_OS` *(default: `linux`)* — Go `GOOS`
+- `TARGET_ARCH` *(default: `amd64`)* — Go `GOARCH` (e.g. `amd64`, `arm64`)
+- `BINARY_NAME` *(default: `goShop`)* — binary filename uploaded to `REMOTE_PATH`
+- `STOP_CMD` *(optional)* — command run over SSH before uploading (e.g. `rc-service goshop stop` or `sudo systemctl stop goshop.service`)
+- `START_CMD` *(optional)* — command run over SSH after uploading (e.g. `rc-service goshop start` or `sudo systemctl start goshop.service`)
+
 
 
 ## Notes

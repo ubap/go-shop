@@ -29,6 +29,7 @@ install:
 	@echo "==> Installing..."
 	go mod tidy
 
+.PHONY: deploy
 deploy:
 	@echo "==> Deploying..."
 	./deploy.sh

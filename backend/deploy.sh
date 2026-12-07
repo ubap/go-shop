@@ -1,39 +1,39 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# --- Configuration ---
-# Set the username and hostname for your Raspberry Pi.
-REMOTE_USER="admin"
-REMOTE_HOST="raspberrypi.local" # Or use the IP address
+: "${REMOTE_HOST:?Set REMOTE_HOST}"
+: "${REMOTE_PATH:?Set REMOTE_PATH}"
 
-# Set the path to the project directory on the remote machine.
-REMOTE_PATH="/home/admin/go-shop/"
+REMOTE_USER="${REMOTE_USER:-root}"
+REMOTE_PORT="${REMOTE_PORT:-22}"
+SSH_KEY="${SSH_KEY:-}"
+TARGET_OS="${TARGET_OS:-linux}"
+TARGET_ARCH="${TARGET_ARCH:-amd64}"
+BINARY_NAME="${BINARY_NAME:-goShop}"
+STOP_CMD="${STOP_CMD:-}"
+START_CMD="${START_CMD:-}"
 
-# Set the name of your service on the remote machine.
-SERVICE_NAME="goshop.service"
+OUT="target/${BINARY_NAME}-${TARGET_OS}-${TARGET_ARCH}"
+KEY_OPTS=()
+if [[ -n "${SSH_KEY}" ]]; then
+  KEY_OPTS=(-i "${SSH_KEY}")
+fi
 
-# Set the name of the binary to be built.
-BINARY_NAME="target/goShop-rpi"
+echo "==> Building ${OUT} (${TARGET_OS}/${TARGET_ARCH})..."
+mkdir -p target
+CGO_ENABLED=0 GOOS="${TARGET_OS}" GOARCH="${TARGET_ARCH}" go build -o "${OUT}" -ldflags="-s -w" .
 
-# Exit immediately if any command fails
-set -e
+if [[ -n "${STOP_CMD}" ]]; then
+  echo "==> Stopping service..."
+  ssh -p "${REMOTE_PORT}" ${KEY_OPTS[@]+"${KEY_OPTS[@]}"} "${REMOTE_USER}@${REMOTE_HOST}" "${STOP_CMD}"
+fi
 
-echo "--- 1. Building the Go application for Raspberry Pi (linux/arm64)..."
-GOOS=linux GOARCH=arm64 go build -o ${BINARY_NAME} -ldflags="-s -w" .
-echo "Build complete."
+echo "==> Uploading to ${REMOTE_HOST}:${REMOTE_PATH%/}/${BINARY_NAME}..."
+scp -P "${REMOTE_PORT}" ${KEY_OPTS[@]+"${KEY_OPTS[@]}"} "${OUT}" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_PATH%/}/${BINARY_NAME}"
 
-echo ""
-echo "--- 2. Stopping the remote service: ${SERVICE_NAME}..."
-ssh ${REMOTE_USER}@${REMOTE_HOST} "sudo systemctl stop ${SERVICE_NAME}"
-echo "Service stopped."
+if [[ -n "${START_CMD}" ]]; then
+  echo "==> Starting service..."
+  ssh -p "${REMOTE_PORT}" ${KEY_OPTS[@]+"${KEY_OPTS[@]}"} "${REMOTE_USER}@${REMOTE_HOST}" "${START_CMD}"
+fi
 
-echo ""
-echo "--- 3. Copying the new binary to the Raspberry Pi..."
-scp ./${BINARY_NAME} ${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_PATH}
-echo "Binary copied successfully."
-
-echo ""
-echo "--- 4. Starting the remote service and checking its status..."
-ssh ${REMOTE_USER}@${REMOTE_HOST} "sudo systemctl start ${SERVICE_NAME} && echo '--- Service Status: ---' && sudo systemctl status ${SERVICE_NAME}"
-
-echo ""
-echo "✅ Deployment finished successfully!"
+echo "✅ Deployment finished!"
