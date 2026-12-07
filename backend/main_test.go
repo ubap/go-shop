@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go-shop/backend/db"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,5 +66,44 @@ func Test_LeaveRoom(t *testing.T) {
 
 		leaveRoom(testBasketID, c1)
 		require.NotContains(t, rooms, testBasketID)
+	})
+}
+
+func Test_SPAHandler(t *testing.T) {
+	handler := SPAHandler()
+
+	t.Run("Disables caching for root HTML", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rec := httptest.NewRecorder()
+
+		handler(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "no-cache, no-store, must-revalidate", rec.Header().Get("Cache-Control"))
+		require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+	})
+
+	t.Run("Disables caching and injects initial data for basket HTML", func(t *testing.T) {
+		prevStore := store
+		s, err := db.NewSqliteStore(":memory:")
+		require.NoError(t, err)
+		store = s
+		t.Cleanup(func() {
+			store = prevStore
+			_ = s.Close()
+		})
+
+		_, err = store.AddItemToBasket(testBasketID, "Milk")
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodGet, "/basket/"+testBasketID, nil)
+		rec := httptest.NewRecorder()
+
+		handler(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "no-cache, no-store, must-revalidate", rec.Header().Get("Cache-Control"))
+		require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+		require.Contains(t, rec.Body.String(), `"name":"Milk"`)
 	})
 }

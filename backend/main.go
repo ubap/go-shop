@@ -100,6 +100,8 @@ func SPAHandler() http.HandlerFunc {
 		}
 		placeholder := []byte(`null /* INJECT_INITIAL_DATA */`)
 		finalHTML := bytes.Replace(indexBytes, placeholder, jsonData, 1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		w.Write(finalHTML)
 	}
 }
