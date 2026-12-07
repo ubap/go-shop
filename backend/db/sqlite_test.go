@@ -2,10 +2,14 @@ package db
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,23 +19,25 @@ type TestStore struct {
 	t           *testing.T
 }
 
-func (ts *TestStore) RestoreItem(basketKey string, itemId int64) error {
-	//TODO implement me
-	panic("implement me")
+func (ts *TestStore) RestoreItem(basketKey string, itemID string) error {
+	err := ts.SqliteStore.RestoreItem(basketKey, itemID)
+	time.Sleep(1001 * time.Microsecond)
+	return err
 }
 
-func (ts *TestStore) DeleteItem(basketKey string, itemId int64) error {
-	//TODO implement me
-	panic("implement me")
+func (ts *TestStore) DeleteItem(basketKey string, itemID string) error {
+	err := ts.SqliteStore.DeleteItem(basketKey, itemID)
+	time.Sleep(1001 * time.Microsecond)
+	return err
 }
 
-func (ts *TestStore) AddItemToBasket(basketKey string, title string) (int64, error) {
-	id, err := ts.SqliteStore.AddItemToBasket(basketKey, title)
+func (ts *TestStore) AddItemToBasket(basketKey string, itemID string, title string) (string, error) {
+	id, err := ts.SqliteStore.AddItemToBasket(basketKey, itemID, title)
 	time.Sleep(1001 * time.Microsecond)
 	return id, err
 }
 
-func (ts *TestStore) SetItemCompletion(basketKey string, id int64, completed bool) error {
+func (ts *TestStore) SetItemCompletion(basketKey string, id string, completed bool) error {
 	err := ts.SqliteStore.SetItemCompletion(basketKey, id, completed)
 	time.Sleep(1001 * time.Microsecond)
 	return err
@@ -42,8 +48,7 @@ func (ts *TestStore) GetItemsForBasket(basketKey string) ([]Item, error) {
 }
 
 func (ts *TestStore) Close() error {
-	//TODO implement me
-	panic("implement me")
+	return ts.SqliteStore.Close()
 }
 
 func setup(t *testing.T) Store {
@@ -69,8 +74,8 @@ func Test_Sorting(t *testing.T) {
 	t.Run("New items appear at the top (touched_at DESC)", func(t *testing.T) {
 		store := setup(t)
 
-		store.AddItemToBasket(basket1Key, "Item 1")
-		store.AddItemToBasket(basket1Key, "Item 2")
+		store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1")
+		store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 2")
 
 		items, _ := store.GetItemsForBasket(basket1Key)
 		require.Equal(t, []string{"Item 2", "Item 1"}, titles(items))
@@ -79,9 +84,11 @@ func Test_Sorting(t *testing.T) {
 	t.Run("Re-adding an item moves it to the top (touching)", func(t *testing.T) {
 		store := setup(t)
 
-		store.AddItemToBasket(basket1Key, "Item 1")
-		store.AddItemToBasket(basket1Key, "Item 2")
-		store.AddItemToBasket(basket1Key, "Item 1") // Touched Item 1
+		id1, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1")
+		store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 2")
+		returnedID, err := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1") // Touched Item 1
+		require.NoError(t, err)
+		require.Equal(t, id1, returnedID)
 
 		items, _ := store.GetItemsForBasket(basket1Key)
 		require.Equal(t, []string{"Item 1", "Item 2"}, titles(items))
@@ -90,10 +97,10 @@ func Test_Sorting(t *testing.T) {
 	t.Run("Updating completion moves item to the top", func(t *testing.T) {
 		store := setup(t)
 
-		id1, _ := store.AddItemToBasket(basket1Key, "Item 1")
-		store.AddItemToBasket(basket1Key, "Item 2")
-		id3, _ := store.AddItemToBasket(basket1Key, "Item 3")
-		id4, _ := store.AddItemToBasket(basket1Key, "Item 4")
+		id1, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1")
+		store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 2")
+		id3, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 3")
+		id4, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 4")
 
 		store.SetItemCompletion(basket1Key, id1, false)
 		store.SetItemCompletion(basket1Key, id4, true)
@@ -111,7 +118,7 @@ func Test_ValidateInput(t *testing.T) {
 	t.Run("Adding item with empty title fails", func(t *testing.T) {
 		store := setup(t)
 
-		_, err := store.AddItemToBasket(basket1Key, "")
+		_, err := store.AddItemToBasket(basket1Key, uuid.NewString(), "")
 		require.Error(t, err)
 	})
 
@@ -119,7 +126,7 @@ func Test_ValidateInput(t *testing.T) {
 		store := setup(t)
 
 		longTitle := strings.Repeat("a", 256)
-		_, err := store.AddItemToBasket(basket1Key, longTitle)
+		_, err := store.AddItemToBasket(basket1Key, uuid.NewString(), longTitle)
 		require.Error(t, err)
 	})
 
@@ -127,15 +134,32 @@ func Test_ValidateInput(t *testing.T) {
 		store := setup(t)
 
 		uuidV1Key := "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+		itemID := uuid.NewString()
 
-		_, err := store.AddItemToBasket(uuidV1Key, "Valid Title")
+		_, err := store.AddItemToBasket(uuidV1Key, itemID, "Valid Title")
 		require.Error(t, err)
 
-		err = store.SetItemCompletion(uuidV1Key, 1, false)
+		err = store.SetItemCompletion(uuidV1Key, itemID, false)
 		require.Error(t, err)
 
 		_, err = store.GetItemsForBasket(uuidV1Key)
 		require.Error(t, err)
+	})
+
+	t.Run("Invalid item UUID fails", func(t *testing.T) {
+		store := setup(t)
+
+		uuidV1ItemID := "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+
+		_, err := store.AddItemToBasket(basket1Key, "not-a-uuid", "Valid Title")
+		require.Error(t, err)
+
+		_, err = store.AddItemToBasket(basket1Key, uuidV1ItemID, "Valid Title")
+		require.Error(t, err)
+
+		require.Error(t, store.SetItemCompletion(basket1Key, "not-a-uuid", true))
+		require.Error(t, store.DeleteItem(basket1Key, "not-a-uuid"))
+		require.Error(t, store.RestoreItem(basket1Key, "not-a-uuid"))
 	})
 }
 
@@ -154,8 +178,8 @@ func Test_EmptyBasket(t *testing.T) {
 	t.Run("Basket with all items deleted is serialized as []", func(t *testing.T) {
 		store := setup(t)
 
-		id, _ := store.AddItemToBasket(basket1Key, "Item 1")
-		require.NoError(t, store.(*TestStore).SqliteStore.DeleteItem(basket1Key, id))
+		id, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1")
+		require.NoError(t, store.DeleteItem(basket1Key, id))
 
 		items, err := store.GetItemsForBasket(basket1Key)
 		require.NoError(t, err)
@@ -170,8 +194,8 @@ func Test_IsolatedBaskets(t *testing.T) {
 	t.Run("Items in different baskets do not interfere", func(t *testing.T) {
 		store := setup(t)
 
-		id1, _ := store.AddItemToBasket(basket1Key, "Item A")
-		store.AddItemToBasket(basket2Key, "Item B")
+		id1, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item A")
+		store.AddItemToBasket(basket2Key, uuid.NewString(), "Item B")
 
 		// Completing item in basket-1 should not affect basket-2
 		err := store.SetItemCompletion(basket1Key, id1, true)
@@ -185,11 +209,140 @@ func Test_IsolatedBaskets(t *testing.T) {
 	t.Run("Completing item with wrong basket key fails", func(t *testing.T) {
 		store := setup(t)
 
-		id1, _ := store.AddItemToBasket(basket1Key, "Item A")
-		store.AddItemToBasket(basket2Key, "Item B")
+		id1, _ := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item A")
+		store.AddItemToBasket(basket2Key, uuid.NewString(), "Item B")
 
 		// Attempting to complete item in basket-1 using basket-2 key should fail
 		err := store.SetItemCompletion(basket2Key, id1, true)
 		require.Error(t, err)
+	})
+}
+
+func Test_DeleteAndRestore(t *testing.T) {
+	t.Run("Soft-deletes and restores an item by UUID", func(t *testing.T) {
+		store := setup(t)
+
+		itemID := uuid.NewString()
+		returnedID, err := store.AddItemToBasket(basket1Key, itemID, "Milk")
+		require.NoError(t, err)
+		require.Equal(t, itemID, returnedID)
+
+		require.NoError(t, store.DeleteItem(basket1Key, itemID))
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Empty(t, items)
+
+		require.NoError(t, store.RestoreItem(basket1Key, itemID))
+		items, err = store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		require.Equal(t, itemID, items[0].ID)
+		require.Equal(t, "Milk", items[0].Title)
+	})
+
+	t.Run("Deleting item with wrong basket key fails", func(t *testing.T) {
+		store := setup(t)
+
+		itemID, err := store.AddItemToBasket(basket1Key, uuid.NewString(), "Milk")
+		require.NoError(t, err)
+
+		require.Error(t, store.DeleteItem(basket2Key, itemID))
+	})
+
+	t.Run("Re-adding a deleted item by title reactivates it", func(t *testing.T) {
+		store := setup(t)
+
+		originalID := uuid.NewString()
+		_, err := store.AddItemToBasket(basket1Key, originalID, "Milk")
+		require.NoError(t, err)
+		require.NoError(t, store.DeleteItem(basket1Key, originalID))
+
+		returnedID, err := store.AddItemToBasket(basket1Key, uuid.NewString(), "Milk")
+		require.NoError(t, err)
+		require.Equal(t, originalID, returnedID)
+
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		require.Equal(t, originalID, items[0].ID)
+		require.False(t, items[0].Completed)
+	})
+}
+
+func Test_Migrations(t *testing.T) {
+	t.Run("Backfills unique UUIDv4 for existing active and deleted items on migration 00003", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "migration_test.db")
+
+		conn, err := sqlx.Open("sqlite", dbPath)
+		require.NoError(t, err)
+		require.NoError(t, goose.SetDialect("sqlite3"))
+		goose.SetBaseFS(embedMigrations)
+		require.NoError(t, goose.UpTo(conn.DB, "migrations", 2))
+
+		_, err = conn.Exec("INSERT INTO baskets (key) VALUES (?)", basket1Key)
+		require.NoError(t, err)
+		_, err = conn.Exec(
+			"INSERT INTO basket_items (basket_key, title, completed, status) VALUES (?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?)",
+			basket1Key, "Milk", 0, StatusActive,
+			basket1Key, "Bread", 1, StatusActive,
+			basket1Key, "Eggs", 0, StatusDeleted,
+		)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+
+		store, err := NewSqliteStore(dbPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+
+		type migratedRow struct {
+			Title  string     `db:"title"`
+			UUID   string     `db:"uuid"`
+			Status ItemStatus `db:"status"`
+		}
+		var rows []migratedRow
+		err = store.conn.Select(&rows, "SELECT title, uuid, status FROM basket_items WHERE basket_key = ?", basket1Key)
+		require.NoError(t, err)
+		require.Len(t, rows, 3)
+
+		seenUUIDs := make(map[string]bool)
+		uuidByTitle := make(map[string]string)
+		for _, row := range rows {
+			require.True(t, IsValidUUIDv4(row.UUID), "expected valid UUIDv4 for %s, got %q", row.Title, row.UUID)
+			require.False(t, seenUUIDs[row.UUID], "duplicate UUID generated: %s", row.UUID)
+			seenUUIDs[row.UUID] = true
+			uuidByTitle[row.Title] = row.UUID
+		}
+
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Len(t, items, 2)
+
+		itemByTitle := make(map[string]Item)
+		for _, item := range items {
+			itemByTitle[item.Title] = item
+		}
+		require.Equal(t, uuidByTitle["Milk"], itemByTitle["Milk"].ID)
+		require.False(t, itemByTitle["Milk"].Completed)
+		require.Equal(t, uuidByTitle["Bread"], itemByTitle["Bread"].ID)
+		require.True(t, itemByTitle["Bread"].Completed)
+
+		require.NoError(t, store.SetItemCompletion(basket1Key, uuidByTitle["Milk"], true))
+		require.NoError(t, store.RestoreItem(basket1Key, uuidByTitle["Eggs"]))
+
+		itemsAfter, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Len(t, itemsAfter, 3)
+
+		foundEggs := false
+		for _, item := range itemsAfter {
+			if item.Title == "Eggs" {
+				foundEggs = true
+				require.Equal(t, uuidByTitle["Eggs"], item.ID)
+			}
+			if item.Title == "Milk" {
+				require.True(t, item.Completed)
+			}
+		}
+		require.True(t, foundEggs)
 	})
 }

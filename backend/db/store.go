@@ -16,21 +16,21 @@ const (
 )
 
 type Item struct {
-	ID        int64      `db:"id" json:"id"`
+	ID        string     `db:"uuid" json:"id"`
 	Title     string     `db:"title" json:"name"`
 	Completed bool       `db:"completed" json:"completed"`
 	Status    ItemStatus `db:"status" json:"status"`
 }
 
 type Store interface {
-	// AddItemToBasket links an item (by title) to a specific basket (by key).
-	AddItemToBasket(basketKey string, title string) (int64, error)
+	// AddItemToBasket links an item (with client-provided UUID and title) to a specific basket (by key).
+	AddItemToBasket(basketKey string, itemID string, title string) (string, error)
 	// SetItemCompletion updates an item but ONLY if it belongs to the specified basket.
 	// This ensures that knowing an item ID isn't enough to modify someone else's list.
-	SetItemCompletion(basketKey string, id int64, completed bool) error
+	SetItemCompletion(basketKey string, itemID string, completed bool) error
 
-	DeleteItem(basketKey string, itemId int64) error
-	RestoreItem(basketKey string, itemId int64) error
+	DeleteItem(basketKey string, itemID string) error
+	RestoreItem(basketKey string, itemID string) error
 
 	// GetItemsForBasket retrieves all items for a given basket, sorted by completion status and recency.
 	GetItemsForBasket(basketKey string) ([]Item, error)

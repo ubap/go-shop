@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 )
@@ -65,15 +66,16 @@ func Test_WebSocketIntegration(t *testing.T) {
 		c1 := dialBasket(t, wsURL, testBasketID)
 		c2 := dialBasket(t, wsURL, testBasketID)
 
-		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, ItemName: "  Milk  "})
+		itemID := uuid.NewString()
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, Id: itemID, ItemName: "  Milk  "})
 		items1 := readList(t, c1)
 		items2 := readList(t, c2)
 		require.Len(t, items1, 1)
+		require.Equal(t, itemID, items1[0].ID)
 		require.Equal(t, "Milk", items1[0].Title)
 		require.False(t, items1[0].Completed)
 		require.Equal(t, items1, items2)
 
-		itemID := items1[0].ID
 		sendCommand(t, c2, C2SMessage{Type: C2SSetItemCompletion, Id: itemID, Completed: true})
 		items1 = readList(t, c1)
 		items2 = readList(t, c2)
@@ -97,12 +99,12 @@ func Test_WebSocketIntegration(t *testing.T) {
 		c1 := dialBasket(t, wsURL, testBasketID)
 		c2 := dialBasket(t, wsURL, "afde3d43-b023-42dd-80bb-9bf36d09d83c")
 
-		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, ItemName: "Apples"})
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, Id: uuid.NewString(), ItemName: "Apples"})
 		items1 := readList(t, c1)
 		require.Len(t, items1, 1)
 		require.Equal(t, "Apples", items1[0].Title)
 
-		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, ItemName: "Bananas"})
+		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, Id: uuid.NewString(), ItemName: "Bananas"})
 		items2 := readList(t, c2)
 		require.Len(t, items2, 1)
 		require.Equal(t, "Bananas", items2[0].Title)
@@ -126,7 +128,7 @@ func Test_WebSocketIntegration(t *testing.T) {
 			return len(room.clients) == 1
 		}, time.Second, 10*time.Millisecond)
 
-		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, ItemName: "Eggs"})
+		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, Id: uuid.NewString(), ItemName: "Eggs"})
 		items := readList(t, c2)
 		require.Len(t, items, 1)
 		require.Equal(t, "Eggs", items[0].Title)

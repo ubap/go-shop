@@ -5,6 +5,7 @@
     import { flip } from 'svelte/animate';
     import { slide, fade, fly } from 'svelte/transition';
     import type { Item } from '$lib/types';
+    import { generateUUID } from '$lib/uuid';
 
     let initialData: Item[] = [];
     if (typeof window !== 'undefined' && window.__INITIAL_DATA__) {
@@ -90,6 +91,7 @@
 
         socket!.send(JSON.stringify({
             type: "addItem",
+            id: generateUUID(),
             itemName: newItem
         }));
 
@@ -97,7 +99,7 @@
         inputRef?.focus();
     }
 
-    function toggleItem(itemId: number, currentState: boolean) {
+    function toggleItem(itemId: string, currentState: boolean) {
         if (!isSocketReady()) return;
 
         socket!.send(JSON.stringify({

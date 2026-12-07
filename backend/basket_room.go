@@ -64,22 +64,22 @@ func (b *BasketRoom) UpdateClients() {
 	b.Broadcast(S2CMessage{Type: S2CFullList, Items: basketItems})
 }
 
-func (b *BasketRoom) AddItem(itemName string) {
-	b.store.AddItemToBasket(b.basketKey, itemName)
+func (b *BasketRoom) AddItem(itemID string, itemName string) {
+	b.store.AddItemToBasket(b.basketKey, itemID, itemName)
 	b.UpdateClients()
 }
 
-func (b *BasketRoom) DeleteItem(itemId int64) {
-	b.store.DeleteItem(b.basketKey, itemId)
+func (b *BasketRoom) DeleteItem(itemID string) {
+	b.store.DeleteItem(b.basketKey, itemID)
 	b.UpdateClients()
 }
 
-func (b *BasketRoom) RestoreItem(itemId int64) {
-	b.store.RestoreItem(b.basketKey, itemId)
+func (b *BasketRoom) RestoreItem(itemID string) {
+	b.store.RestoreItem(b.basketKey, itemID)
 	b.UpdateClients()
 }
 
-func (b *BasketRoom) SetItemCompletion(itemId int64, completed bool) {
-	store.SetItemCompletion(b.basketKey, itemId, completed)
+func (b *BasketRoom) SetItemCompletion(itemID string, completed bool) {
+	b.store.SetItemCompletion(b.basketKey, itemID, completed)
 	b.UpdateClients()
 }

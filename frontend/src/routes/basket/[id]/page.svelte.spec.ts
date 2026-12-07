@@ -44,8 +44,8 @@ describe('/basket/[id]/+page.svelte', () => {
 
 	it('renders items from window.__INITIAL_DATA__ in the given order', async () => {
 		window.__INITIAL_DATA__ = [
-			{ id: 1, name: 'Milk', completed: false },
-			{ id: 2, name: 'Bread', completed: true }
+			{ id: '11111111-1111-4111-8111-111111111111', name: 'Milk', completed: false },
+			{ id: '22222222-2222-4222-8222-222222222222', name: 'Bread', completed: true }
 		];
 
 		render(Page);

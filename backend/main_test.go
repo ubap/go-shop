@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 )
@@ -93,7 +94,8 @@ func Test_SPAHandler(t *testing.T) {
 			_ = s.Close()
 		})
 
-		_, err = store.AddItemToBasket(testBasketID, "Milk")
+		itemID := uuid.NewString()
+		_, err = store.AddItemToBasket(testBasketID, itemID, "Milk")
 		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodGet, "/basket/"+testBasketID, nil)
@@ -105,5 +107,6 @@ func Test_SPAHandler(t *testing.T) {
 		require.Equal(t, "no-cache, no-store, must-revalidate", rec.Header().Get("Cache-Control"))
 		require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 		require.Contains(t, rec.Body.String(), `"name":"Milk"`)
+		require.Contains(t, rec.Body.String(), itemID)
 	})
 }

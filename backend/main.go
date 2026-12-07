@@ -25,8 +25,8 @@ type C2SMessage struct {
 
 	ItemName string `json:"itemName"`
 
-	Id        int64 `json:"id"`
-	Completed bool  `json:"completed"`
+	Id        string `json:"id"`
+	Completed bool   `json:"completed"`
 }
 
 type S2CMessage struct {
@@ -181,7 +181,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 		switch msg.Type {
 		case C2SAddItem:
-			room.AddItem(msg.ItemName)
+			room.AddItem(msg.Id, msg.ItemName)
 		case C2SDeleteItem:
 			room.DeleteItem(msg.Id)
 		case C2SRestoreItem:

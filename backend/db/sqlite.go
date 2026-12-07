@@ -19,60 +19,66 @@ func (s *SqliteStore) Close() error {
 	return s.conn.Close()
 }
 
-func (s *SqliteStore) AddItemToBasket(basketKey string, title string) (int64, error) {
+func (s *SqliteStore) AddItemToBasket(basketKey string, itemID string, title string) (string, error) {
 	if !s.validateItemTitle(title) {
-		return 0, fmt.Errorf("invalid item title")
+		return "", fmt.Errorf("invalid item title")
 	}
 	if !IsValidBasketKey(basketKey) {
-		return 0, fmt.Errorf("invalid basket key")
+		return "", fmt.Errorf("invalid basket key")
+	}
+	if !IsValidUUIDv4(itemID) {
+		return "", fmt.Errorf("invalid item id")
 	}
 
 	tx, err := s.conn.BeginTxx(context.Background(), nil)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	defer tx.Rollback()
 
 	_, err = tx.Exec("INSERT OR IGNORE INTO baskets (key) VALUES (?)", basketKey)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 
 	query := `
-		INSERT INTO basket_items (basket_key, title, status, completed)
-		VALUES (?, ?, ?, 0)
+		INSERT INTO basket_items (basket_key, uuid, title, status, completed)
+		VALUES (?, ?, ?, ?, 0)
 		ON CONFLICT(basket_key, title COLLATE NOCASE)
 		DO UPDATE SET
 		              title = excluded.title,
 		              completed = excluded.completed,
-					  status = excluded.status
-		RETURNING id
+		              status = excluded.status
+		RETURNING uuid
 	`
-	var id int64
-	err = tx.QueryRow(query, basketKey, title, StatusActive).Scan(&id)
+	var id string
+	err = tx.QueryRow(query, basketKey, itemID, title, StatusActive).Scan(&id)
 	if err != nil {
-		return 0, fmt.Errorf("upsert item: %w", err)
+		return "", fmt.Errorf("upsert item: %w", err)
 	}
 
 	// 5. Finalize
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return "", err
 	}
 
 	return id, nil
 }
 
-func (s *SqliteStore) SetItemCompletion(basketKey string, id int64, completed bool) error {
+func (s *SqliteStore) SetItemCompletion(basketKey string, itemID string, completed bool) error {
 	if !IsValidBasketKey(basketKey) {
 		return fmt.Errorf("invalid basket key")
+	}
+	if !IsValidUUIDv4(itemID) {
+		return fmt.Errorf("invalid item id")
 	}
 
 	query := `
 		UPDATE basket_items 
 		SET completed = ?
-		WHERE id = ? AND basket_key = ?
+		WHERE uuid = ? AND basket_key = ? AND status = ?
 	`
-	res, err := s.conn.Exec(query, completed, id, basketKey)
+	res, err := s.conn.Exec(query, completed, itemID, basketKey, StatusActive)
 	if err != nil {
 		return fmt.Errorf("db error: %w", err)
 	}
@@ -88,18 +94,21 @@ func (s *SqliteStore) SetItemCompletion(basketKey string, id int64, completed bo
 	return nil
 }
 
-func (s *SqliteStore) DeleteItem(basketKey string, itemId int64) error {
+func (s *SqliteStore) DeleteItem(basketKey string, itemID string) error {
 	if !IsValidBasketKey(basketKey) {
 		return fmt.Errorf("invalid basket key")
+	}
+	if !IsValidUUIDv4(itemID) {
+		return fmt.Errorf("invalid item id")
 	}
 
 	query := `
         UPDATE basket_items 
         SET status = ? 
-        WHERE basket_key = ? AND id = ? AND status != ?
+        WHERE basket_key = ? AND uuid = ? AND status != ?
     `
 
-	res, err := s.conn.Exec(query, StatusDeleted, basketKey, itemId, StatusDeleted)
+	res, err := s.conn.Exec(query, StatusDeleted, basketKey, itemID, StatusDeleted)
 	if err != nil {
 		return fmt.Errorf("soft delete item: %w", err)
 	}
@@ -112,18 +121,21 @@ func (s *SqliteStore) DeleteItem(basketKey string, itemId int64) error {
 	return nil
 }
 
-func (s *SqliteStore) RestoreItem(basketKey string, itemId int64) error {
+func (s *SqliteStore) RestoreItem(basketKey string, itemID string) error {
 	if !IsValidBasketKey(basketKey) {
 		return fmt.Errorf("invalid basket key")
+	}
+	if !IsValidUUIDv4(itemID) {
+		return fmt.Errorf("invalid item id")
 	}
 
 	query := `
         UPDATE basket_items 
         SET status = ? 
-        WHERE basket_key = ? AND id = ? AND status != ?
+        WHERE basket_key = ? AND uuid = ? AND status != ?
     `
 
-	res, err := s.conn.Exec(query, StatusActive, basketKey, itemId, StatusActive)
+	res, err := s.conn.Exec(query, StatusActive, basketKey, itemID, StatusActive)
 	if err != nil {
 		return fmt.Errorf("undelete item: %w", err)
 	}
@@ -144,7 +156,7 @@ func (s *SqliteStore) GetItemsForBasket(basketKey string) ([]Item, error) {
 	items := make([]Item, 0)
 
 	query := `
-		SELECT id, title, completed, status
+		SELECT uuid, title, completed, status
 		FROM basket_items 
 		WHERE basket_key = ? and status = ?
 		ORDER BY  completed ASC, touched_at DESC, id DESC`
@@ -167,12 +179,16 @@ func (s *SqliteStore) validateItemTitle(title string) bool {
 	return true
 }
 
-// IsValidBasketKey reports whether key is a valid UUID v4 basket identifier.
-func IsValidBasketKey(key string) bool {
-	parsed, err := uuid.Parse(key)
+// IsValidUUIDv4 reports whether s is a valid UUID v4 string.
+func IsValidUUIDv4(s string) bool {
+	parsed, err := uuid.Parse(s)
 	if err != nil {
 		return false
 	}
-	// Specifically check that it is UUID v4
 	return parsed.Version() == 4
+}
+
+// IsValidBasketKey reports whether key is a valid UUID v4 basket identifier.
+func IsValidBasketKey(key string) bool {
+	return IsValidUUIDv4(key)
 }
