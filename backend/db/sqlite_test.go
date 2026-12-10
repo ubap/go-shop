@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -14,47 +13,12 @@ import (
 )
 
 // region Setup
-type TestStore struct {
-	SqliteStore *SqliteStore
-	t           *testing.T
-}
-
-func (ts *TestStore) RestoreItem(basketKey string, itemID string) error {
-	err := ts.SqliteStore.RestoreItem(basketKey, itemID)
-	time.Sleep(1001 * time.Microsecond)
-	return err
-}
-
-func (ts *TestStore) DeleteItem(basketKey string, itemID string) error {
-	err := ts.SqliteStore.DeleteItem(basketKey, itemID)
-	time.Sleep(1001 * time.Microsecond)
-	return err
-}
-
-func (ts *TestStore) AddItemToBasket(basketKey string, itemID string, title string) (string, error) {
-	id, err := ts.SqliteStore.AddItemToBasket(basketKey, itemID, title)
-	time.Sleep(1001 * time.Microsecond)
-	return id, err
-}
-
-func (ts *TestStore) SetItemCompletion(basketKey string, id string, completed bool) error {
-	err := ts.SqliteStore.SetItemCompletion(basketKey, id, completed)
-	time.Sleep(1001 * time.Microsecond)
-	return err
-}
-
-func (ts *TestStore) GetItemsForBasket(basketKey string) ([]Item, error) {
-	return ts.SqliteStore.GetItemsForBasket(basketKey)
-}
-
-func (ts *TestStore) Close() error {
-	return ts.SqliteStore.Close()
-}
-
 func setup(t *testing.T) Store {
+	t.Helper()
 	s, err := NewSqliteStore(":memory:")
 	require.NoError(t, err)
-	return &TestStore{SqliteStore: s, t: t}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
 }
 
 // endregion
@@ -71,7 +35,7 @@ const basket1Key = "7d74de4b-dd45-4aa8-b6ba-11484bc92a93"
 const basket2Key = "afde3d43-b023-42dd-80bb-9bf36d09d83c"
 
 func Test_Sorting(t *testing.T) {
-	t.Run("New items appear at the top (touched_at DESC)", func(t *testing.T) {
+	t.Run("New items appear at the top (touched_seq DESC)", func(t *testing.T) {
 		store := setup(t)
 
 		store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1")
@@ -111,6 +75,21 @@ func Test_Sorting(t *testing.T) {
 		store.SetItemCompletion(basket1Key, id3, true)
 		items, _ = store.GetItemsForBasket(basket1Key)
 		require.Equal(t, []string{"Item 1", "Item 2", "Item 3", "Item 4"}, titles(items))
+	})
+
+	t.Run("Restoring a deleted item moves it to the top", func(t *testing.T) {
+		store := setup(t)
+
+		id1, err := store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 1")
+		require.NoError(t, err)
+		_, err = store.AddItemToBasket(basket1Key, uuid.NewString(), "Item 2")
+		require.NoError(t, err)
+		require.NoError(t, store.DeleteItem(basket1Key, id1))
+		require.NoError(t, store.RestoreItem(basket1Key, id1))
+
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Equal(t, []string{"Item 1", "Item 2"}, titles(items))
 	})
 }
 
@@ -344,5 +323,46 @@ func Test_Migrations(t *testing.T) {
 			}
 		}
 		require.True(t, foundEggs)
+	})
+
+	t.Run("Preserves touched_at ordering as monotonic touched_seq on migration 00004", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "migration_touched_seq_test.db")
+
+		conn, err := sqlx.Open("sqlite", dbPath)
+		require.NoError(t, err)
+		require.NoError(t, goose.SetDialect("sqlite3"))
+		goose.SetBaseFS(embedMigrations)
+		require.NoError(t, goose.UpTo(conn.DB, "migrations", 3))
+
+		milkID := uuid.NewString()
+		breadID := uuid.NewString()
+		eggsID := uuid.NewString()
+
+		_, err = conn.Exec("INSERT INTO baskets (key) VALUES (?)", basket1Key)
+		require.NoError(t, err)
+		// Insert with touched_at out of id order (Bread > Eggs > Milk) to ensure migration orders by touched_at, not id.
+		_, err = conn.Exec(
+			"INSERT INTO basket_items (basket_key, uuid, title, completed, status, touched_at) VALUES (?, ?, ?, 0, ?, ?), (?, ?, ?, 0, ?, ?), (?, ?, ?, 0, ?, ?)",
+			basket1Key, milkID, "Milk", StatusActive, "2026-01-01 10:00:00.000",
+			basket1Key, breadID, "Bread", StatusActive, "2026-01-01 10:00:02.000",
+			basket1Key, eggsID, "Eggs", StatusActive, "2026-01-01 10:00:01.000",
+		)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+
+		store, err := NewSqliteStore(dbPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+
+		// After migration, touched_seq preserves touched_at DESC: Bread (3), Eggs (2), Milk (1).
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Equal(t, []string{"Bread", "Eggs", "Milk"}, titles(items))
+
+		// Subsequent mutation must get touched_seq > 3, moving Milk to the top.
+		require.NoError(t, store.SetItemCompletion(basket1Key, milkID, false))
+		items, err = store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Equal(t, []string{"Milk", "Bread", "Eggs"}, titles(items))
 	})
 }

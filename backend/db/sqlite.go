@@ -42,17 +42,18 @@ func (s *SqliteStore) AddItemToBasket(basketKey string, itemID string, title str
 	}
 
 	query := `
-		INSERT INTO basket_items (basket_key, uuid, title, status, completed)
-		VALUES (?, ?, ?, ?, 0)
+		INSERT INTO basket_items (basket_key, uuid, title, status, completed, touched_seq)
+		VALUES (?, ?, ?, ?, 0, COALESCE((SELECT MAX(touched_seq) FROM basket_items WHERE basket_key = ?), 0) + 1)
 		ON CONFLICT(basket_key, title COLLATE NOCASE)
 		DO UPDATE SET
 		              title = excluded.title,
 		              completed = excluded.completed,
-		              status = excluded.status
+		              status = excluded.status,
+		              touched_seq = excluded.touched_seq
 		RETURNING uuid
 	`
 	var id string
-	err = tx.QueryRow(query, basketKey, itemID, title, StatusActive).Scan(&id)
+	err = tx.QueryRow(query, basketKey, itemID, title, StatusActive, basketKey).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("upsert item: %w", err)
 	}
@@ -75,10 +76,11 @@ func (s *SqliteStore) SetItemCompletion(basketKey string, itemID string, complet
 
 	query := `
 		UPDATE basket_items 
-		SET completed = ?
+		SET completed = ?,
+		    touched_seq = COALESCE((SELECT MAX(touched_seq) FROM basket_items WHERE basket_key = ?), 0) + 1
 		WHERE uuid = ? AND basket_key = ? AND status = ?
 	`
-	res, err := s.conn.Exec(query, completed, itemID, basketKey, StatusActive)
+	res, err := s.conn.Exec(query, completed, basketKey, itemID, basketKey, StatusActive)
 	if err != nil {
 		return fmt.Errorf("db error: %w", err)
 	}
@@ -104,11 +106,12 @@ func (s *SqliteStore) DeleteItem(basketKey string, itemID string) error {
 
 	query := `
         UPDATE basket_items 
-        SET status = ? 
+        SET status = ?,
+            touched_seq = COALESCE((SELECT MAX(touched_seq) FROM basket_items WHERE basket_key = ?), 0) + 1
         WHERE basket_key = ? AND uuid = ? AND status != ?
     `
 
-	res, err := s.conn.Exec(query, StatusDeleted, basketKey, itemID, StatusDeleted)
+	res, err := s.conn.Exec(query, StatusDeleted, basketKey, basketKey, itemID, StatusDeleted)
 	if err != nil {
 		return fmt.Errorf("soft delete item: %w", err)
 	}
@@ -131,11 +134,12 @@ func (s *SqliteStore) RestoreItem(basketKey string, itemID string) error {
 
 	query := `
         UPDATE basket_items 
-        SET status = ? 
+        SET status = ?,
+            touched_seq = COALESCE((SELECT MAX(touched_seq) FROM basket_items WHERE basket_key = ?), 0) + 1
         WHERE basket_key = ? AND uuid = ? AND status != ?
     `
 
-	res, err := s.conn.Exec(query, StatusActive, basketKey, itemID, StatusActive)
+	res, err := s.conn.Exec(query, StatusActive, basketKey, basketKey, itemID, StatusActive)
 	if err != nil {
 		return fmt.Errorf("undelete item: %w", err)
 	}
@@ -159,7 +163,7 @@ func (s *SqliteStore) GetItemsForBasket(basketKey string) ([]Item, error) {
 		SELECT uuid, title, completed, status
 		FROM basket_items 
 		WHERE basket_key = ? and status = ?
-		ORDER BY  completed ASC, touched_at DESC, id DESC`
+		ORDER BY completed ASC, touched_seq DESC`
 
 	err := s.conn.Select(&items, query, basketKey, StatusActive)
 	if err != nil {
