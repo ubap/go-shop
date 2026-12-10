@@ -183,13 +183,13 @@ func (s *SqliteStore) validateItemTitle(title string) bool {
 	return true
 }
 
-// IsValidUUIDv4 reports whether s is a valid UUID v4 string.
+// IsValidUUIDv4 reports whether s is a canonical lowercase RFC 4122 UUID v4 string.
 func IsValidUUIDv4(s string) bool {
 	parsed, err := uuid.Parse(s)
 	if err != nil {
 		return false
 	}
-	return parsed.Version() == 4
+	return parsed.Version() == 4 && parsed.Variant() == uuid.RFC4122 && s == parsed.String()
 }
 
 // IsValidBasketKey reports whether key is a valid UUID v4 basket identifier.

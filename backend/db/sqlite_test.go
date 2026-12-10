@@ -140,6 +140,32 @@ func Test_ValidateInput(t *testing.T) {
 		require.Error(t, store.DeleteItem(basket1Key, "not-a-uuid"))
 		require.Error(t, store.RestoreItem(basket1Key, "not-a-uuid"))
 	})
+
+	t.Run("Non-canonical or non-RFC4122 UUIDv4 fails", func(t *testing.T) {
+		store := setup(t)
+
+		invalidIDs := []string{
+			strings.ToUpper(uuid.NewString()),
+			strings.ReplaceAll(uuid.NewString(), "-", ""),
+			"urn:uuid:" + uuid.NewString(),
+			"{" + uuid.NewString() + "}",
+			"11111111-1111-4111-0111-111111111111",
+			"11111111-1111-4111-c111-111111111111",
+		}
+
+		for _, id := range invalidIDs {
+			require.False(t, IsValidUUIDv4(id), "expected invalid UUIDv4 for %q", id)
+			require.False(t, IsValidBasketKey(id), "expected invalid basket key for %q", id)
+
+			_, err := store.AddItemToBasket(basket1Key, id, "Valid Title")
+			require.Error(t, err, "expected AddItemToBasket error for %q", id)
+			require.Error(t, store.SetItemCompletion(basket1Key, id, true), "expected SetItemCompletion error for %q", id)
+			require.Error(t, store.DeleteItem(basket1Key, id), "expected DeleteItem error for %q", id)
+			require.Error(t, store.RestoreItem(basket1Key, id), "expected RestoreItem error for %q", id)
+			_, err = store.GetItemsForBasket(id)
+			require.Error(t, err, "expected GetItemsForBasket error for %q", id)
+		}
+	})
 }
 
 func Test_EmptyBasket(t *testing.T) {
