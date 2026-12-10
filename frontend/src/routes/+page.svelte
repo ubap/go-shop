@@ -1,11 +1,12 @@
 <script>
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { generateUUID } from '$lib/uuid';
 
 	function createNewBasket() {
 		const uniqueId = generateUUID();
 		// Redirect the user to the new basket URL
-		goto(`/basket/${uniqueId}`);
+		goto(resolve('/basket/[id]', { id: uniqueId }));
 	}
 </script>
 

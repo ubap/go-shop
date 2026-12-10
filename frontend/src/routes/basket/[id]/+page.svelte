@@ -3,7 +3,7 @@
 	import { dev } from '$app/environment';
 	import { afterNavigate } from '$app/navigation';
 	import { flip } from 'svelte/animate';
-	import { slide, fade, fly } from 'svelte/transition';
+	import { slide, fly } from 'svelte/transition';
 	import type { Item } from '$lib/types';
 	import { generateUUID } from '$lib/uuid';
 
