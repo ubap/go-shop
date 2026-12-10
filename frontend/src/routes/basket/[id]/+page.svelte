@@ -39,7 +39,8 @@
 		let reconnectTimeout: ReturnType<typeof setTimeout>;
 
 		function connect() {
-			if (!isMounted || isSocketReady()) return;
+			if (!isMounted || isSocketActive()) return;
+			clearTimeout(reconnectTimeout);
 			console.log(`Connecting to ws ...`);
 			socket = new WebSocket(wsUrl);
 			socket.onopen = () => {
@@ -63,17 +64,19 @@
 				socket?.close();
 			};
 		}
-		document.addEventListener('visibilitychange', () => {
+		const onVisibilityChange = () => {
 			// connect instantly after the page is unminimized on mobile
 			if (document.visibilityState === 'visible') {
 				connect();
 			}
-		});
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
 		connect();
 
 		return () => {
 			isMounted = false;
 			clearTimeout(reconnectTimeout);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
 			if (socket) socket.close();
 		};
 	});
@@ -84,6 +87,12 @@
 
 	function isSocketReady() {
 		return socket && socket.readyState === WebSocket.OPEN;
+	}
+
+	function isSocketActive() {
+		return Boolean(
+			socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)
+		);
 	}
 
 	function addItem() {
@@ -132,7 +141,7 @@
 	}
 
 	function restoreItem() {
-		if (lastDeletedItem == null) return;
+		if (lastDeletedItem == null || !isSocketReady()) return;
 		socket!.send(
 			JSON.stringify({
 				type: 'restoreItem',
