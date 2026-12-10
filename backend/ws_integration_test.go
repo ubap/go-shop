@@ -141,4 +141,24 @@ func Test_WebSocketIntegration(t *testing.T) {
 			return !ok
 		}, time.Second, 10*time.Millisecond)
 	})
+
+	t.Run("Does not broadcast when store mutations fail", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, Id: "", ItemName: "MissingID"})
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, Id: "not-a-uuid", ItemName: "BadID"})
+		sendCommand(t, c1, C2SMessage{Type: C2SSetItemCompletion, Id: uuid.NewString(), Completed: true})
+		sendCommand(t, c1, C2SMessage{Type: C2SDeleteItem, Id: uuid.NewString()})
+		sendCommand(t, c1, C2SMessage{Type: C2SRestoreItem, Id: uuid.NewString()})
+
+		// Sentinel: WS commands run in FIFO order, so seeing "Milk" as the first broadcast proves none of the failed commands broadcast.
+		validID := uuid.NewString()
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, Id: validID, ItemName: "Milk"})
+
+		items := readList(t, c1)
+		require.Len(t, items, 1)
+		require.Equal(t, validID, items[0].ID)
+		require.Equal(t, "Milk", items[0].Title)
+	})
 }

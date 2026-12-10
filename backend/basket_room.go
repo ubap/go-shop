@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"go-shop/backend/db"
+	"log"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -57,7 +57,7 @@ func (b *BasketRoom) Broadcast(msg S2CMessage) {
 func (b *BasketRoom) UpdateClients() {
 	basketItems, err := b.store.GetItemsForBasket(b.basketKey)
 	if err != nil {
-		fmt.Println("Error:", err)
+		log.Printf("GetItemsForBasket failed for basket %s: %v", b.basketKey, err)
 		return
 	}
 
@@ -65,21 +65,33 @@ func (b *BasketRoom) UpdateClients() {
 }
 
 func (b *BasketRoom) AddItem(itemID string, itemName string) {
-	b.store.AddItemToBasket(b.basketKey, itemID, itemName)
+	if _, err := b.store.AddItemToBasket(b.basketKey, itemID, itemName); err != nil {
+		log.Printf("AddItem failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		return
+	}
 	b.UpdateClients()
 }
 
 func (b *BasketRoom) DeleteItem(itemID string) {
-	b.store.DeleteItem(b.basketKey, itemID)
+	if err := b.store.DeleteItem(b.basketKey, itemID); err != nil {
+		log.Printf("DeleteItem failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		return
+	}
 	b.UpdateClients()
 }
 
 func (b *BasketRoom) RestoreItem(itemID string) {
-	b.store.RestoreItem(b.basketKey, itemID)
+	if err := b.store.RestoreItem(b.basketKey, itemID); err != nil {
+		log.Printf("RestoreItem failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		return
+	}
 	b.UpdateClients()
 }
 
 func (b *BasketRoom) SetItemCompletion(itemID string, completed bool) {
-	b.store.SetItemCompletion(b.basketKey, itemID, completed)
+	if err := b.store.SetItemCompletion(b.basketKey, itemID, completed); err != nil {
+		log.Printf("SetItemCompletion failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		return
+	}
 	b.UpdateClients()
 }
