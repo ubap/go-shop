@@ -4,32 +4,43 @@ BINARY_NAME=goShop
 BUILD_DIR=target
 
 # The 'all' target is the default one executed when you just run 'make'
-.PHONY: all
+.PHONY: all build test lint format check clean install deploy
 all: build
 
-.PHONY: build
 build:
 	@echo "==> Building..."
 	@mkdir -p $(BUILD_DIR)
 	go build -o $(BUILD_DIR)/$(BINARY_NAME) .
 	@echo "==> Done! Binary is at $(BUILD_DIR)/$(BINARY_NAME)"
 
-.PHONY: test
 test:
 	@echo "==> Testing..."
-	go test ./... -v
+	go test -race -v ./...
 
-.PHONY: clean
+lint:
+	@echo "==> Linting..."
+	@unformatted=$$(gofmt -s -l .); \
+	if [ -n "$$unformatted" ]; then \
+		echo "Go code is not formatted:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+	go vet ./...
+
+format:
+	@echo "==> Formatting..."
+	gofmt -s -w .
+
+check: lint test
+
 clean:
 	@echo "==> Cleaning..."
 	rm -rf $(BUILD_DIR)
 
-.PHONY: install
 install:
 	@echo "==> Installing..."
 	go mod tidy
 
-.PHONY: deploy
 deploy:
 	@echo "==> Deploying..."
 	./deploy.sh

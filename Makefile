@@ -1,4 +1,10 @@
-.PHONY: all build clean install
+.PHONY: all build build-frontend build-backend \
+	clean clean-frontend clean-backend \
+	install install-frontend install-backend \
+	test test-frontend test-backend \
+	lint lint-frontend lint-backend \
+	format format-frontend format-backend \
+	check deploy
 
 all: build
 
@@ -9,6 +15,15 @@ clean: clean-frontend clean-backend
 install: install-frontend install-backend
 
 test: test-frontend test-backend
+
+lint: lint-frontend lint-backend
+
+format: format-frontend format-backend
+
+check: build-frontend lint test
+
+backend/dist:
+	@$(MAKE) build-frontend
 
 build-frontend:
 	@echo "Building frontend..."
@@ -38,10 +53,25 @@ test-frontend:
 	@echo "Testing frontend..."
 	@$(MAKE) -C frontend test
 
-test-backend:
+test-backend: backend/dist
 	@echo "Testing backend..."
 	@$(MAKE) -C backend test
 
-.PHONY: deploy
+lint-frontend:
+	@echo "Linting frontend..."
+	@$(MAKE) -C frontend lint
+
+lint-backend: backend/dist
+	@echo "Linting backend..."
+	@$(MAKE) -C backend lint
+
+format-frontend:
+	@echo "Formatting frontend..."
+	@$(MAKE) -C frontend format
+
+format-backend:
+	@echo "Formatting backend..."
+	@$(MAKE) -C backend format
+
 deploy: build-frontend
 	@$(MAKE) -C backend deploy
