@@ -1,19 +1,19 @@
-import adapter from '@sveltejs/adapter-static'; 
+import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
-    preprocess: vitePreprocess(),
+	preprocess: vitePreprocess(),
 
-    kit: {
-        adapter: adapter({
-            pages: '../backend/dist',
-            assets: '../backend/dist',
-            fallback: 'index.html',
-            precompress: false,
-            strict: true
-        })
-    }
+	kit: {
+		adapter: adapter({
+			pages: '../backend/dist',
+			assets: '../backend/dist',
+			fallback: 'index.html',
+			precompress: false,
+			strict: true
+		})
+	}
 };
 
 export default config;

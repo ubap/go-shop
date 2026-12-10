@@ -42,7 +42,6 @@ const listItemTexts = () =>
 		.elements()
 		.map((el) => el.textContent?.trim());
 
-
 describe('/basket/[id]/+page.svelte', () => {
 	beforeEach(() => {
 		MockWebSocket.instances = [];
