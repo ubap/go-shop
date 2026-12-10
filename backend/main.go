@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -106,25 +107,38 @@ func SPAHandler() http.HandlerFunc {
 	}
 }
 
-func joinRoom(basketID string, conn *websocket.Conn) *BasketRoom {
+func joinRoom(basketID string, client *Client) *BasketRoom {
 	roomsMu.Lock()
-	defer roomsMu.Unlock()
-
 	room, exists := rooms[basketID]
 	if !exists {
 		room = &BasketRoom{
 			basketKey: basketID,
-			clients:   make(map[*websocket.Conn]bool),
+			clients:   make(map[*Client]bool),
 			store:     store,
 		}
 		rooms[basketID] = room
 		fmt.Printf("Created new basket: %s\n", basketID)
 	}
-	room.LogInUser(conn)
+	room.AddClient(client)
+	roomsMu.Unlock()
+
+	basketItems, err := room.store.GetItemsForBasket(room.basketKey)
+	if err != nil {
+		log.Printf("GetItemsForBasket failed for basket %s: %v", basketID, err)
+		return room
+	}
+
+	payload, err := json.Marshal(S2CMessage{Type: S2CFullList, Items: basketItems})
+	if err != nil {
+		log.Printf("Marshal initial list failed for basket %s: %v", basketID, err)
+		return room
+	}
+
+	room.SendInitial(client, payload)
 	return room
 }
 
-func leaveRoom(basketID string, conn *websocket.Conn) {
+func leaveRoom(basketID string, client *Client) {
 	roomsMu.Lock()
 	defer roomsMu.Unlock()
 
@@ -132,7 +146,7 @@ func leaveRoom(basketID string, conn *websocket.Conn) {
 	if !exists {
 		return
 	}
-	if room.Remove(conn) == 0 {
+	if room.Remove(client) == 0 {
 		delete(rooms, basketID)
 		fmt.Printf("Removed empty basket: %s\n", basketID)
 	}
@@ -150,16 +164,22 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		fmt.Printf("Upgrade error: %v\n", err)
 		return
 	}
+	client := newClient(conn)
+	conn.SetReadLimit(wsMaxMessageSize)
+	_ = conn.SetReadDeadline(time.Now().Add(client.pongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(client.pongWait))
+	})
+
 	defer func(conn *websocket.Conn) {
 		fmt.Printf("Closing connection: %v\n", conn.RemoteAddr())
-		err := conn.Close()
-		if err != nil {
-			fmt.Printf("Error closing websocket connection: %v\n", conn.RemoteAddr())
-		}
+		_ = conn.Close()
 	}(conn)
 
-	room := joinRoom(basketID, conn)
-	defer leaveRoom(basketID, conn)
+	go client.writePump()
+
+	room := joinRoom(basketID, client)
+	defer leaveRoom(basketID, client)
 
 	// Listen for updates...
 	for {

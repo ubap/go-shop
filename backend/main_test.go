@@ -48,9 +48,9 @@ func Test_HandleWebSocket(t *testing.T) {
 
 func Test_LeaveRoom(t *testing.T) {
 	t.Run("Keeps room while other clients remain", func(t *testing.T) {
-		c1, c2 := &websocket.Conn{}, &websocket.Conn{}
+		c1, c2 := newClient(nil), newClient(nil)
 		rooms = map[string]*BasketRoom{
-			testBasketID: {clients: map[*websocket.Conn]bool{c1: true, c2: true}},
+			testBasketID: {clients: map[*Client]bool{c1: true, c2: true}},
 		}
 		defer func() { rooms = make(map[string]*BasketRoom) }()
 
@@ -59,9 +59,9 @@ func Test_LeaveRoom(t *testing.T) {
 	})
 
 	t.Run("Removes room when last client leaves", func(t *testing.T) {
-		c1 := &websocket.Conn{}
+		c1 := newClient(nil)
 		rooms = map[string]*BasketRoom{
-			testBasketID: {clients: map[*websocket.Conn]bool{c1: true}},
+			testBasketID: {clients: map[*Client]bool{c1: true}},
 		}
 		defer func() { rooms = make(map[string]*BasketRoom) }()
 

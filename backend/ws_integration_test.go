@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go-shop/backend/db"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,21 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 )
+
+func withWSConfig(t *testing.T, writeWait, pongWait, pingPeriod time.Duration, sendBuf int) {
+	t.Helper()
+	prevWrite, prevPong, prevPing, prevBuf := wsWriteWait, wsPongWait, wsPingPeriod, wsSendBufferSize
+	wsWriteWait = writeWait
+	wsPongWait = pongWait
+	wsPingPeriod = pingPeriod
+	wsSendBufferSize = sendBuf
+	t.Cleanup(func() {
+		wsWriteWait = prevWrite
+		wsPongWait = prevPong
+		wsPingPeriod = prevPing
+		wsSendBufferSize = prevBuf
+	})
+}
 
 func startWSServer(t *testing.T) string {
 	t.Helper()
@@ -160,5 +176,106 @@ func Test_WebSocketIntegration(t *testing.T) {
 		require.Len(t, items, 1)
 		require.Equal(t, validID, items[0].ID)
 		require.Equal(t, "Milk", items[0].Title)
+	})
+
+	t.Run("Rejects oversized WebSocket message and closes connection", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+
+		sendCommand(t, c1, C2SMessage{
+			Type:     C2SAddItem,
+			Id:       uuid.NewString(),
+			ItemName: strings.Repeat("a", 70*1024),
+		})
+
+		require.NoError(t, c1.SetReadDeadline(time.Now().Add(time.Second)))
+		_, _, err := c1.ReadMessage()
+		require.Error(t, err)
+
+		require.Eventually(t, func() bool {
+			roomsMu.Lock()
+			defer roomsMu.Unlock()
+			_, ok := rooms[testBasketID]
+			return !ok
+		}, time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("Disconnects unresponsive client that fails to answer pings", func(t *testing.T) {
+		withWSConfig(t, 50*time.Millisecond, 120*time.Millisecond, 40*time.Millisecond, wsSendBufferSize)
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+		c1.SetPingHandler(func(string) error { return nil })
+
+		require.NoError(t, c1.SetReadDeadline(time.Now().Add(time.Second)))
+		for {
+			if _, _, err := c1.ReadMessage(); err != nil {
+				break
+			}
+		}
+
+		require.Eventually(t, func() bool {
+			roomsMu.Lock()
+			defer roomsMu.Unlock()
+			_, ok := rooms[testBasketID]
+			return !ok
+		}, time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("Keeps responsive client alive past pongWait via ping and pong", func(t *testing.T) {
+		withWSConfig(t, 50*time.Millisecond, 120*time.Millisecond, 40*time.Millisecond, wsSendBufferSize)
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+
+		msgs := make(chan S2CMessage, 4)
+		readerDone := make(chan struct{})
+		go func() {
+			defer close(readerDone)
+			for {
+				var msg S2CMessage
+				if err := c1.ReadJSON(&msg); err != nil {
+					return
+				}
+				msgs <- msg
+			}
+		}()
+		t.Cleanup(func() {
+			_ = c1.Close()
+			<-readerDone
+		})
+
+		time.Sleep(260 * time.Millisecond)
+
+		itemID := uuid.NewString()
+		sendCommand(t, c1, C2SMessage{Type: C2SAddItem, Id: itemID, ItemName: "Milk"})
+
+		select {
+		case msg := <-msgs:
+			require.Equal(t, S2CFullList, msg.Type)
+			require.Len(t, msg.Items, 1)
+			require.Equal(t, itemID, msg.Items[0].ID)
+			require.Equal(t, "Milk", msg.Items[0].Title)
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for broadcast after pongWait elapsed")
+		}
+	})
+
+	t.Run("Slow client does not block other clients in same or another basket", func(t *testing.T) {
+		withWSConfig(t, 50*time.Millisecond, wsPongWait, wsPingPeriod, 2)
+		wsURL := startWSServer(t)
+		_ = dialBasket(t, wsURL, testBasketID) // slow client: never reads again
+		fast := dialBasket(t, wsURL, testBasketID)
+
+		for i := range 10 {
+			title := fmt.Sprintf("Item %d", i)
+			sendCommand(t, fast, C2SMessage{Type: C2SAddItem, Id: uuid.NewString(), ItemName: title})
+			items := readList(t, fast)
+			require.Len(t, items, i+1)
+		}
+
+		other := dialBasket(t, wsURL, "afde3d43-b023-42dd-80bb-9bf36d09d83c")
+		sendCommand(t, other, C2SMessage{Type: C2SAddItem, Id: uuid.NewString(), ItemName: "Bananas"})
+		items := readList(t, other)
+		require.Len(t, items, 1)
+		require.Equal(t, "Bananas", items[0].Title)
 	})
 }
