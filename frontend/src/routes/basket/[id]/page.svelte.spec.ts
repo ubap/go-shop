@@ -17,12 +17,23 @@ vi.mock('$app/navigation', () => ({
 	afterNavigate: vi.fn()
 }));
 
-// Never connects, so the page shows only the data from window.__INITIAL_DATA__.
+// Never connects automatically, so existing tests can observe initial data without WS updates.
 class MockWebSocket {
 	static readonly OPEN = 1;
+	static instances: MockWebSocket[] = [];
 	readyState = 0;
+	onopen: (() => void) | null = null;
 	send = vi.fn();
 	close = vi.fn();
+
+	constructor() {
+		MockWebSocket.instances.push(this);
+	}
+
+	open() {
+		this.readyState = MockWebSocket.OPEN;
+		this.onopen?.();
+	}
 }
 
 const listItemTexts = () =>
@@ -34,6 +45,7 @@ const listItemTexts = () =>
 
 describe('/basket/[id]/+page.svelte', () => {
 	beforeEach(() => {
+		MockWebSocket.instances = [];
 		vi.stubGlobal('WebSocket', MockWebSocket);
 	});
 
@@ -66,5 +78,26 @@ describe('/basket/[id]/+page.svelte', () => {
 
 		await expect.element(page.getByRole('list')).toBeInTheDocument();
 		expect(listItemTexts()).toEqual([]);
+	});
+
+	it('sends a valid UUIDv4 id over WebSocket when adding an item', async () => {
+		render(Page);
+
+		const ws = MockWebSocket.instances[0];
+		expect(ws).toBeDefined();
+		ws.open();
+
+		const input = page.getByPlaceholder('Add item...');
+		await expect.element(input).toBeEnabled();
+		await input.fill('Milk');
+		await page.getByRole('button', { name: 'Add' }).click();
+
+		expect(ws.send).toHaveBeenCalledTimes(1);
+		const payload = JSON.parse(ws.send.mock.calls[0][0]);
+		expect(payload.type).toBe('addItem');
+		expect(payload.itemName).toBe('Milk');
+		expect(payload.id).toMatch(
+			/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+		);
 	});
 });
