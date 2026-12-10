@@ -21,6 +21,14 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true }, // Allow Svelte to connect
 }
 
+type SyncOp struct {
+	OpId      string     `json:"opId"`
+	Type      C2SCommand `json:"type"`
+	ItemName  string     `json:"itemName,omitempty"`
+	Id        string     `json:"id"`
+	Completed bool       `json:"completed,omitempty"`
+}
+
 type C2SMessage struct {
 	Type C2SCommand `json:"type"`
 
@@ -28,11 +36,14 @@ type C2SMessage struct {
 
 	Id        string `json:"id"`
 	Completed bool   `json:"completed"`
+
+	Ops []SyncOp `json:"ops,omitempty"`
 }
 
 type S2CMessage struct {
-	Type  S2CCommand `json:"type"`
-	Items []db.Item  `json:"items"`
+	Type       S2CCommand `json:"type"`
+	Items      []db.Item  `json:"items"`
+	AckedOpIds []string   `json:"ackedOpIds,omitempty"`
 }
 
 //go:embed "dist/*"
@@ -152,6 +163,15 @@ func leaveRoom(basketID string, client *Client) {
 	}
 }
 
+func normalizeItemName(name string) string {
+	trimmed := strings.TrimSpace(name)
+	runes := []rune(trimmed)
+	if len(runes) > 55 {
+		return string(runes[:55])
+	}
+	return trimmed
+}
+
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	basketID := r.URL.Query().Get("id")
 	if !db.IsValidBasketKey(basketID) {
@@ -189,15 +209,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 
-		// TODO Extract from here
-		trimmed := strings.TrimSpace(msg.ItemName)
-		runes := []rune(trimmed)
-		// 2. Limit to 55 characters
-		if len(runes) > 55 {
-			msg.ItemName = string(runes[:55])
-		} else {
-			msg.ItemName = trimmed
-		}
+		msg.ItemName = normalizeItemName(msg.ItemName)
 
 		switch msg.Type {
 		case C2SAddItem:
@@ -208,6 +220,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			room.RestoreItem(msg.Id)
 		case C2SSetItemCompletion:
 			room.SetItemCompletion(msg.Id, msg.Completed)
+		case C2SSync:
+			room.Sync(client, msg.Ops)
 		}
 
 		fmt.Printf("Received message for basket %s: %+v\n", basketID, msg)

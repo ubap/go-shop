@@ -49,12 +49,19 @@ func startWSServer(t *testing.T) string {
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
 }
 
-func readList(t *testing.T, conn *websocket.Conn) []db.Item {
+func readMessage(t *testing.T, conn *websocket.Conn) S2CMessage {
 	t.Helper()
 
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
 	var msg S2CMessage
 	require.NoError(t, conn.ReadJSON(&msg))
+	return msg
+}
+
+func readList(t *testing.T, conn *websocket.Conn) []db.Item {
+	t.Helper()
+
+	msg := readMessage(t, conn)
 	require.Equal(t, S2CFullList, msg.Type)
 	return msg.Items
 }
@@ -277,5 +284,76 @@ func Test_WebSocketIntegration(t *testing.T) {
 		items := readList(t, other)
 		require.Len(t, items, 1)
 		require.Equal(t, "Bananas", items[0].Title)
+	})
+
+	t.Run("Syncs batch of ops with single broadcast and acks only sender", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+		c2 := dialBasket(t, wsURL, testBasketID)
+
+		milkID := uuid.NewString()
+		breadID := uuid.NewString()
+		op1 := uuid.NewString()
+		op2 := uuid.NewString()
+		op3 := uuid.NewString()
+
+		sendCommand(t, c1, C2SMessage{
+			Type: C2SSync,
+			Ops: []SyncOp{
+				{OpId: op1, Type: C2SAddItem, Id: milkID, ItemName: "  Milk  "},
+				{OpId: op2, Type: C2SAddItem, Id: breadID, ItemName: "Bread"},
+				{OpId: op3, Type: C2SSetItemCompletion, Id: milkID, Completed: true},
+			},
+		})
+
+		msg1 := readMessage(t, c1)
+		require.Equal(t, S2CSyncResult, msg1.Type)
+		require.Equal(t, []string{op1, op2, op3}, msg1.AckedOpIds)
+		require.Len(t, msg1.Items, 2)
+		require.Equal(t, "Bread", msg1.Items[0].Title)
+		require.False(t, msg1.Items[0].Completed)
+		require.Equal(t, "Milk", msg1.Items[1].Title)
+		require.True(t, msg1.Items[1].Completed)
+
+		msg2 := readMessage(t, c2)
+		require.Equal(t, S2CFullList, msg2.Type)
+		require.Empty(t, msg2.AckedOpIds)
+		require.Equal(t, msg1.Items, msg2.Items)
+
+		// Sentinel: next command must be the next message read by both clients (proving batch caused only 1 broadcast).
+		eggsID := uuid.NewString()
+		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, Id: eggsID, ItemName: "Eggs"})
+		items1 := readList(t, c1)
+		items2 := readList(t, c2)
+		require.Len(t, items1, 3)
+		require.Equal(t, "Eggs", items1[0].Title)
+		require.Equal(t, items1, items2)
+	})
+
+	t.Run("Acks failed sync ops to sender without broadcasting to other clients when nothing mutates", func(t *testing.T) {
+		wsURL := startWSServer(t)
+		c1 := dialBasket(t, wsURL, testBasketID)
+		c2 := dialBasket(t, wsURL, testBasketID)
+
+		opFail := uuid.NewString()
+		sendCommand(t, c1, C2SMessage{
+			Type: C2SSync,
+			Ops: []SyncOp{
+				{OpId: opFail, Type: C2SSetItemCompletion, Id: uuid.NewString(), Completed: true},
+			},
+		})
+
+		msg1 := readMessage(t, c1)
+		require.Equal(t, S2CSyncResult, msg1.Type)
+		require.Equal(t, []string{opFail}, msg1.AckedOpIds)
+		require.Empty(t, msg1.Items)
+
+		// Sentinel from c2: its first received message must be Eggs, proving c1's no-mutation sync did not broadcast to c2.
+		eggsID := uuid.NewString()
+		sendCommand(t, c2, C2SMessage{Type: C2SAddItem, Id: eggsID, ItemName: "Eggs"})
+		items2 := readList(t, c2)
+		require.Len(t, items2, 1)
+		require.Equal(t, eggsID, items2[0].ID)
+		require.Equal(t, "Eggs", items2[0].Title)
 	})
 }
