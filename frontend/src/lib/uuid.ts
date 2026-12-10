@@ -4,6 +4,10 @@ export function generateUUID(): string {
 		return crypto.randomUUID();
 	}
 
+	if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+		throw new Error('Crypto API is unavailable for UUID generation');
+	}
+
 	const bytes = new Uint8Array(16);
 	crypto.getRandomValues(bytes);
 	bytes[6] = (bytes[6] & 0x0f) | 0x40;
