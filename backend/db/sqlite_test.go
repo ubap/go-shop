@@ -272,6 +272,40 @@ func Test_DeleteAndRestore(t *testing.T) {
 		require.Equal(t, originalID, items[0].ID)
 		require.False(t, items[0].Completed)
 	})
+
+	t.Run("Completing a deleted item fails", func(t *testing.T) {
+		store := setup(t)
+
+		itemID := uuid.NewString()
+		_, err := store.AddItemToBasket(basket1Key, itemID, "Milk")
+		require.NoError(t, err)
+		require.NoError(t, store.DeleteItem(basket1Key, itemID))
+
+		require.Error(t, store.SetItemCompletion(basket1Key, itemID, true))
+
+		require.NoError(t, store.RestoreItem(basket1Key, itemID))
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		require.False(t, items[0].Completed)
+	})
+
+	t.Run("Adding different title with duplicate item UUID fails", func(t *testing.T) {
+		store := setup(t)
+
+		itemID := uuid.NewString()
+		_, err := store.AddItemToBasket(basket1Key, itemID, "Milk")
+		require.NoError(t, err)
+
+		_, err = store.AddItemToBasket(basket1Key, itemID, "Bread")
+		require.Error(t, err)
+
+		items, err := store.GetItemsForBasket(basket1Key)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		require.Equal(t, itemID, items[0].ID)
+		require.Equal(t, "Milk", items[0].Title)
+	})
 }
 
 func Test_Migrations(t *testing.T) {
@@ -280,6 +314,7 @@ func Test_Migrations(t *testing.T) {
 
 		conn, err := sqlx.Open("sqlite", dbPath)
 		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
 		require.NoError(t, goose.SetDialect("sqlite3"))
 		goose.SetBaseFS(embedMigrations)
 		require.NoError(t, goose.UpTo(conn.DB, "migrations", 2))
@@ -356,6 +391,7 @@ func Test_Migrations(t *testing.T) {
 
 		conn, err := sqlx.Open("sqlite", dbPath)
 		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
 		require.NoError(t, goose.SetDialect("sqlite3"))
 		goose.SetBaseFS(embedMigrations)
 		require.NoError(t, goose.UpTo(conn.DB, "migrations", 3))
