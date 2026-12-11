@@ -4,36 +4,52 @@
 	import { afterNavigate } from '$app/navigation';
 	import { flip } from 'svelte/animate';
 	import { slide, fly } from 'svelte/transition';
-	import type { Item } from '$lib/types';
+	import type { Item, SyncOp } from '$lib/types';
+	import { acknowledgeOps, applyOps } from '$lib/basketState';
+	import { loadBasket, saveBasket } from '$lib/basketStorage';
 	import { normalizeItemName } from '$lib/itemName';
 	import { generateUUID } from '$lib/uuid';
 
-	let initialData: Item[] = [];
-	if (typeof window !== 'undefined' && window.__INITIAL_DATA__) {
+	let activeBasketId = $page.params.id ?? '';
+	const stored = loadBasket(activeBasketId);
+	let initialServerItems: Item[] = stored.cachedItems;
+	if (typeof window !== 'undefined' && Array.isArray(window.__INITIAL_DATA__)) {
 		console.log('__INITIAL_DATA__:', window.__INITIAL_DATA__);
-		initialData = window.__INITIAL_DATA__;
+		initialServerItems = window.__INITIAL_DATA__;
 	}
 
-	let items: Item[] = $state(initialData);
+	let serverItems: Item[] = $state(initialServerItems);
+	let pendingOps: SyncOp[] = $state(stored.pendingOps);
+	let items: Item[] = $derived(applyOps(serverItems, pendingOps));
 	let newItem: string = $state('');
 	let inputRef: HTMLInputElement | undefined = $state();
 
 	let socket: WebSocket | undefined;
 	let isConnected = $state(false);
+	let isSyncing = false;
 
 	let showUndo = $state(false);
 	let lastDeletedItem = $state<Item | null>(null);
 	let undoTimeout: ReturnType<typeof setTimeout> | undefined;
 
 	$effect(() => {
+		const basketId = $page.params.id ?? '';
+		if (basketId !== activeBasketId) {
+			activeBasketId = basketId;
+			const nextStored = loadBasket(basketId);
+			serverItems = nextStored.cachedItems;
+			pendingOps = nextStored.pendingOps;
+			isSyncing = false;
+		}
+
 		const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 		let wsUrl = '';
 		if (dev) {
 			const hostname = window.location.hostname;
-			wsUrl = `${protocol}//${hostname}:9090/ws?id=${$page.params.id}`;
+			wsUrl = `${protocol}//${hostname}:9090/ws?id=${basketId}`;
 		} else {
 			const host = window.location.host;
-			wsUrl = `${protocol}//${host}/ws?id=${$page.params.id}`;
+			wsUrl = `${protocol}//${host}/ws?id=${basketId}`;
 		}
 
 		let isMounted = true;
@@ -46,15 +62,25 @@
 			socket = new WebSocket(wsUrl);
 			socket.onopen = () => {
 				isConnected = true;
+				isSyncing = false;
+				flushPendingOps();
 			};
 			socket.onmessage = (event) => {
 				const data = JSON.parse(event.data);
 				if (data.type === 'full_list') {
-					items = data.items;
+					serverItems = data.items;
+					persist();
+				} else if (data.type === 'sync_result') {
+					serverItems = data.items;
+					pendingOps = acknowledgeOps(pendingOps, data.ackedOpIds ?? []);
+					isSyncing = false;
+					persist();
+					flushPendingOps();
 				}
 			};
 			socket.onclose = () => {
 				isConnected = false;
+				isSyncing = false;
 				if (isMounted) {
 					console.log('WebSocket disconnected. Reconnecting in 2 seconds...');
 					clearTimeout(reconnectTimeout);
@@ -96,37 +122,53 @@
 		);
 	}
 
-	function addItem() {
-		const itemName = normalizeItemName(newItem);
-		if (!itemName || !isSocketReady()) return;
+	function persist() {
+		saveBasket(activeBasketId, { cachedItems: serverItems, pendingOps });
+	}
 
+	function flushPendingOps() {
+		if (!isSocketReady() || isSyncing || pendingOps.length === 0) return;
+
+		isSyncing = true;
 		socket!.send(
 			JSON.stringify({
-				type: 'addItem',
-				id: generateUUID(),
-				itemName
+				type: 'sync',
+				ops: pendingOps
 			})
 		);
+	}
+
+	function enqueueOp(op: SyncOp) {
+		pendingOps = [...pendingOps, op];
+		persist();
+		flushPendingOps();
+	}
+
+	function addItem() {
+		const itemName = normalizeItemName(newItem);
+		if (!itemName) return;
+
+		enqueueOp({
+			opId: generateUUID(),
+			type: 'addItem',
+			id: generateUUID(),
+			itemName
+		});
 
 		newItem = '';
 		inputRef?.focus();
 	}
 
 	function toggleItem(itemId: string, currentState: boolean) {
-		if (!isSocketReady()) return;
-
-		socket!.send(
-			JSON.stringify({
-				type: 'setItemCompletion',
-				id: itemId,
-				completed: !currentState
-			})
-		);
+		enqueueOp({
+			opId: generateUUID(),
+			type: 'setItemCompletion',
+			id: itemId,
+			completed: !currentState
+		});
 	}
 
 	function removeItem(item: Item) {
-		if (!isSocketReady()) return;
-
 		lastDeletedItem = item;
 		showUndo = true;
 		clearTimeout(undoTimeout);
@@ -134,24 +176,25 @@
 			showUndo = false;
 		}, 5000);
 
-		socket!.send(
-			JSON.stringify({
-				type: 'deleteItem',
-				id: item.id
-			})
-		);
+		enqueueOp({
+			opId: generateUUID(),
+			type: 'deleteItem',
+			id: item.id
+		});
 	}
 
 	function restoreItem() {
-		if (lastDeletedItem == null || !isSocketReady()) return;
-		socket!.send(
-			JSON.stringify({
-				type: 'restoreItem',
-				id: lastDeletedItem.id
-			})
-		);
+		if (lastDeletedItem == null) return;
+		const id = lastDeletedItem.id;
 		showUndo = false;
 		clearTimeout(undoTimeout);
+		lastDeletedItem = null;
+
+		enqueueOp({
+			opId: generateUUID(),
+			type: 'restoreItem',
+			id
+		});
 	}
 </script>
 
@@ -183,9 +226,8 @@
 			bind:value={newItem}
 			placeholder="Add item..."
 			on:keydown={(e) => e.key === 'Enter' && addItem()}
-			disabled={!isConnected}
 		/>
-		<button class="btn-add" on:click={addItem} disabled={!isConnected}>Add</button>
+		<button class="btn-add" on:click={addItem}>Add</button>
 	</div>
 
 	<ul class="item-list">
@@ -201,14 +243,11 @@
 						type="checkbox"
 						checked={item.completed}
 						on:change={() => toggleItem(item.id, item.completed)}
-						disabled={!isConnected}
 					/>
 					<span class="title">{item.name}</span>
 				</label>
 
-				<button class="btn-delete" on:click={() => removeItem(item)} disabled={!isConnected}
-					>✕</button
-				>
+				<button class="btn-delete" on:click={() => removeItem(item)}>✕</button>
 			</li>
 		{/each}
 	</ul>

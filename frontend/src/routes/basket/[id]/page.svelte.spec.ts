@@ -1,13 +1,17 @@
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { loadBasket } from '$lib/basketStorage';
 import type { Item } from '$lib/types';
 import Page from './+page.svelte';
+
+const TEST_BASKET_ID = '7d74de4b-dd45-4aa8-b6ba-11484bc92a93';
+const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 vi.mock('$app/stores', () => ({
 	page: {
 		subscribe(run: (value: { params: { id: string } }) => void) {
-			run({ params: { id: '7d74de4b-dd45-4aa8-b6ba-11484bc92a93' } });
+			run({ params: { id: TEST_BASKET_ID } });
 			return () => {};
 		}
 	}
@@ -25,6 +29,7 @@ class MockWebSocket {
 	static instances: MockWebSocket[] = [];
 	readyState = MockWebSocket.CONNECTING;
 	onopen: (() => void) | null = null;
+	onmessage: ((event: { data: string }) => void) | null = null;
 	onclose: (() => void) | null = null;
 	send = vi.fn();
 	close = vi.fn();
@@ -36,6 +41,10 @@ class MockWebSocket {
 	open() {
 		this.readyState = MockWebSocket.OPEN;
 		this.onopen?.();
+	}
+
+	receive(msg: unknown) {
+		this.onmessage?.({ data: JSON.stringify(msg) });
 	}
 
 	disconnect() {
@@ -52,11 +61,13 @@ const listItemTexts = () =>
 
 describe('/basket/[id]/+page.svelte', () => {
 	beforeEach(() => {
+		localStorage.clear();
 		MockWebSocket.instances = [];
 		vi.stubGlobal('WebSocket', MockWebSocket);
 	});
 
 	afterEach(() => {
+		localStorage.clear();
 		delete window.__INITIAL_DATA__;
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
@@ -88,7 +99,7 @@ describe('/basket/[id]/+page.svelte', () => {
 		expect(listItemTexts()).toEqual([]);
 	});
 
-	it('sends a valid UUIDv4 id over WebSocket when adding an item', async () => {
+	it('sends a sync batch with valid UUIDv4 opId and item id when adding an item online', async () => {
 		render(Page);
 
 		const ws = MockWebSocket.instances[0];
@@ -102,11 +113,12 @@ describe('/basket/[id]/+page.svelte', () => {
 
 		expect(ws.send).toHaveBeenCalledTimes(1);
 		const payload = JSON.parse(ws.send.mock.calls[0][0]);
-		expect(payload.type).toBe('addItem');
-		expect(payload.itemName).toBe('Milk');
-		expect(payload.id).toMatch(
-			/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-		);
+		expect(payload.type).toBe('sync');
+		expect(payload.ops).toHaveLength(1);
+		expect(payload.ops[0].type).toBe('addItem');
+		expect(payload.ops[0].itemName).toBe('Milk');
+		expect(payload.ops[0].opId).toMatch(UUID_V4_REGEX);
+		expect(payload.ops[0].id).toMatch(UUID_V4_REGEX);
 	});
 
 	it('removes visibilitychange listener when unmounted', async () => {
@@ -136,26 +148,46 @@ describe('/basket/[id]/+page.svelte', () => {
 		expect(MockWebSocket.instances).toHaveLength(1);
 	});
 
-	it('does not send restoreItem when socket is disconnected', async () => {
+	it('queues restoreItem locally when offline and syncs on reconnect', async () => {
 		window.__INITIAL_DATA__ = [
 			{ id: '11111111-1111-4111-8111-111111111111', name: 'Milk', completed: false }
 		];
 
 		render(Page);
-		const ws = MockWebSocket.instances[0];
-		ws.open();
+		const ws1 = MockWebSocket.instances[0];
+		ws1.open();
 
 		await page.getByRole('button', { name: '✕' }).click();
-		expect(ws.send).toHaveBeenCalledTimes(1);
+		expect(ws1.send).toHaveBeenCalledTimes(1);
+		const deletePayload = JSON.parse(ws1.send.mock.calls[0][0]);
+		ws1.receive({
+			type: 'sync_result',
+			items: [],
+			ackedOpIds: [deletePayload.ops[0].opId]
+		});
 
 		const undoButton = page.getByRole('button', { name: 'Undo' });
 		await expect.element(undoButton).toBeVisible();
 
-		ws.disconnect();
+		ws1.disconnect();
 		await undoButton.click();
 
-		expect(ws.send).toHaveBeenCalledTimes(1);
-		await expect.element(undoButton).toBeVisible();
+		expect(ws1.send).toHaveBeenCalledTimes(1);
+		await expect.element(page.getByRole('checkbox', { name: 'Milk' })).toBeVisible();
+
+		document.dispatchEvent(new Event('visibilitychange'));
+		const ws2 = MockWebSocket.instances[1];
+		expect(ws2).toBeDefined();
+		ws2.open();
+
+		expect(ws2.send).toHaveBeenCalledTimes(1);
+		const restorePayload = JSON.parse(ws2.send.mock.calls[0][0]);
+		expect(restorePayload.type).toBe('sync');
+		expect(restorePayload.ops).toHaveLength(1);
+		expect(restorePayload.ops[0]).toMatchObject({
+			type: 'restoreItem',
+			id: '11111111-1111-4111-8111-111111111111'
+		});
 	});
 
 	it('normalizes item name (trims and truncates to 55 chars) and ignores blank input on add', async () => {
@@ -175,6 +207,135 @@ describe('/basket/[id]/+page.svelte', () => {
 		await addButton.click();
 		expect(ws.send).toHaveBeenCalledTimes(1);
 		const payload = JSON.parse(ws.send.mock.calls[0][0]);
-		expect(payload.itemName).toBe('a'.repeat(55));
+		expect(payload.ops[0].itemName).toBe('a'.repeat(55));
+	});
+
+	it('allows adding and toggling items while offline with correct sorting and enabled checkboxes', async () => {
+		render(Page);
+		const ws = MockWebSocket.instances[0];
+
+		const input = page.getByPlaceholder('Add item...');
+		const addButton = page.getByRole('button', { name: 'Add' });
+		await expect.element(input).toBeEnabled();
+		await expect.element(addButton).toBeEnabled();
+
+		await input.fill('Milk');
+		await addButton.click();
+		await input.fill('Bread');
+		await addButton.click();
+
+		const milkCheckbox = page.getByRole('checkbox', { name: 'Milk' });
+		const breadCheckbox = page.getByRole('checkbox', { name: 'Bread' });
+		await expect.element(milkCheckbox).toBeEnabled();
+		await expect.element(breadCheckbox).toBeEnabled();
+		expect(listItemTexts()).toEqual(['Bread ✕', 'Milk ✕']);
+
+		await breadCheckbox.click();
+
+		await expect.element(breadCheckbox).toBeChecked();
+		expect(listItemTexts()).toEqual(['Milk ✕', 'Bread ✕']);
+		expect(ws.send).not.toHaveBeenCalled();
+
+		const stored = loadBasket(TEST_BASKET_ID);
+		expect(stored.pendingOps.map((op) => op.type)).toEqual([
+			'addItem',
+			'addItem',
+			'setItemCompletion'
+		]);
+	});
+
+	it('syncs queued offline ops on connect and clears acknowledged ops on sync_result', async () => {
+		render(Page);
+		const ws = MockWebSocket.instances[0];
+
+		const input = page.getByPlaceholder('Add item...');
+		const addButton = page.getByRole('button', { name: 'Add' });
+		await input.fill('Milk');
+		await addButton.click();
+		await input.fill('Bread');
+		await addButton.click();
+		await page.getByRole('checkbox', { name: 'Bread' }).click();
+
+		ws.open();
+
+		expect(ws.send).toHaveBeenCalledTimes(1);
+		const syncPayload = JSON.parse(ws.send.mock.calls[0][0]);
+		expect(syncPayload.type).toBe('sync');
+		expect(syncPayload.ops).toHaveLength(3);
+
+		const ackedIds = syncPayload.ops.map((op: { opId: string }) => op.opId);
+		const serverItems: Item[] = [
+			{ id: syncPayload.ops[0].id, name: 'Milk', completed: false },
+			{ id: syncPayload.ops[1].id, name: 'Bread', completed: true }
+		];
+		ws.receive({
+			type: 'sync_result',
+			items: serverItems,
+			ackedOpIds: ackedIds
+		});
+
+		await expect.element(page.getByRole('checkbox', { name: 'Milk' })).toBeEnabled();
+		await expect.element(page.getByRole('checkbox', { name: 'Bread' })).toBeChecked();
+		expect(listItemTexts()).toEqual(['Milk ✕', 'Bread ✕']);
+
+		const stored = loadBasket(TEST_BASKET_ID);
+		expect(stored.cachedItems).toEqual(serverItems);
+		expect(stored.pendingOps).toEqual([]);
+	});
+
+	it('restores cached items and pending ops from localStorage on remount while offline', async () => {
+		window.__INITIAL_DATA__ = [
+			{ id: '11111111-1111-4111-8111-111111111111', name: 'Milk', completed: false }
+		];
+		const first = render(Page);
+		const ws1 = MockWebSocket.instances[0];
+		ws1.open();
+		ws1.receive({
+			type: 'full_list',
+			items: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Milk', completed: false }]
+		});
+		ws1.disconnect();
+
+		await page.getByPlaceholder('Add item...').fill('Bread');
+		await page.getByRole('button', { name: 'Add' }).click();
+		expect(listItemTexts()).toEqual(['Bread ✕', 'Milk ✕']);
+
+		first.unmount();
+		delete window.__INITIAL_DATA__;
+
+		render(Page);
+		await expect.element(page.getByRole('checkbox', { name: 'Bread' })).toBeEnabled();
+		await expect.element(page.getByRole('checkbox', { name: 'Milk' })).toBeEnabled();
+		expect(listItemTexts()).toEqual(['Bread ✕', 'Milk ✕']);
+	});
+
+	it('flushes ops queued while a sync is in flight after sync_result arrives', async () => {
+		render(Page);
+		const ws = MockWebSocket.instances[0];
+		ws.open();
+
+		const input = page.getByPlaceholder('Add item...');
+		const addButton = page.getByRole('button', { name: 'Add' });
+
+		await input.fill('Milk');
+		await addButton.click();
+		expect(ws.send).toHaveBeenCalledTimes(1);
+		const firstPayload = JSON.parse(ws.send.mock.calls[0][0]);
+
+		await input.fill('Bread');
+		await addButton.click();
+		expect(ws.send).toHaveBeenCalledTimes(1);
+
+		ws.receive({
+			type: 'sync_result',
+			items: [{ id: firstPayload.ops[0].id, name: 'Milk', completed: false }],
+			ackedOpIds: [firstPayload.ops[0].opId]
+		});
+
+		expect(ws.send).toHaveBeenCalledTimes(2);
+		const secondPayload = JSON.parse(ws.send.mock.calls[1][0]);
+		expect(secondPayload.type).toBe('sync');
+		expect(secondPayload.ops).toHaveLength(1);
+		expect(secondPayload.ops[0].itemName).toBe('Bread');
 	});
 });
