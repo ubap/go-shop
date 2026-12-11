@@ -3,7 +3,7 @@ SVELTE_KIT_DIR=.svelte-kit
 NODE_MODULES=node_modules
 
 # Domyślny cel wykonuje się przy samym 'make'
-.PHONY: all build install dev test lint format check clean clean-all
+.PHONY: all build install dev test test-e2e lint format check clean clean-all
 all: install build
 
 build:
@@ -22,6 +22,10 @@ dev:
 test:
 	@echo "==> Running UI tests (Vitest + Playwright)..."
 	npm test
+
+test-e2e:
+	@echo "==> Running E2E tests against real backend..."
+	npm run test:e2e
 
 lint:
 	@echo "==> Running Svelte check (TypeScript & A11y)..."

@@ -1,7 +1,7 @@
 .PHONY: all build build-frontend build-backend \
 	clean clean-frontend clean-backend \
 	install install-frontend install-backend \
-	test test-frontend test-backend \
+	test test-frontend test-backend test-e2e \
 	lint lint-frontend lint-backend \
 	format format-frontend format-backend \
 	check deploy
@@ -56,6 +56,10 @@ test-frontend:
 test-backend: backend/dist
 	@echo "Testing backend..."
 	@$(MAKE) -C backend test
+
+test-e2e: build
+	@echo "Running E2E tests..."
+	@$(MAKE) -C frontend test-e2e
 
 lint-frontend:
 	@echo "Linting frontend..."
