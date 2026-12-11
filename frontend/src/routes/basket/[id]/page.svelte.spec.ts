@@ -157,4 +157,24 @@ describe('/basket/[id]/+page.svelte', () => {
 		expect(ws.send).toHaveBeenCalledTimes(1);
 		await expect.element(undoButton).toBeVisible();
 	});
+
+	it('normalizes item name (trims and truncates to 55 chars) and ignores blank input on add', async () => {
+		render(Page);
+		const ws = MockWebSocket.instances[0];
+		ws.open();
+
+		const input = page.getByPlaceholder('Add item...');
+		const addButton = page.getByRole('button', { name: 'Add' });
+		await expect.element(input).toBeEnabled();
+
+		await input.fill('   ');
+		await addButton.click();
+		expect(ws.send).not.toHaveBeenCalled();
+
+		await input.fill(`  ${'a'.repeat(70)}  `);
+		await addButton.click();
+		expect(ws.send).toHaveBeenCalledTimes(1);
+		const payload = JSON.parse(ws.send.mock.calls[0][0]);
+		expect(payload.itemName).toBe('a'.repeat(55));
+	});
 });

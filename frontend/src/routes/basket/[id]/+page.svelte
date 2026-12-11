@@ -5,6 +5,7 @@
 	import { flip } from 'svelte/animate';
 	import { slide, fly } from 'svelte/transition';
 	import type { Item } from '$lib/types';
+	import { normalizeItemName } from '$lib/itemName';
 	import { generateUUID } from '$lib/uuid';
 
 	let initialData: Item[] = [];
@@ -96,13 +97,14 @@
 	}
 
 	function addItem() {
-		if (!newItem || newItem.trim().length === 0 || !isSocketReady()) return;
+		const itemName = normalizeItemName(newItem);
+		if (!itemName || !isSocketReady()) return;
 
 		socket!.send(
 			JSON.stringify({
 				type: 'addItem',
 				id: generateUUID(),
-				itemName: newItem
+				itemName
 			})
 		);
 
