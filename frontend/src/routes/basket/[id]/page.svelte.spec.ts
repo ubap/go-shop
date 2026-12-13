@@ -338,4 +338,62 @@ describe('/basket/[id]/+page.svelte', () => {
 		expect(secondPayload.ops).toHaveLength(1);
 		expect(secondPayload.ops[0].itemName).toBe('Bread');
 	});
+
+	it('switches to Offline immediately on window offline event, resets in-flight sync, and reconnects on window online event', async () => {
+		render(Page);
+		const ws1 = MockWebSocket.instances[0];
+		ws1.open();
+		await expect.element(page.getByText('Online')).toBeVisible();
+
+		const input = page.getByPlaceholder('Add item...');
+		const addButton = page.getByRole('button', { name: 'Add' });
+		await input.fill('Milk');
+		await addButton.click();
+		expect(ws1.send).toHaveBeenCalledTimes(1);
+
+		window.dispatchEvent(new Event('offline'));
+
+		await expect.element(page.getByText('Offline')).toBeVisible();
+		expect(ws1.close).toHaveBeenCalledTimes(1);
+
+		await input.fill('Bread');
+		await addButton.click();
+		expect(ws1.send).toHaveBeenCalledTimes(1);
+
+		window.dispatchEvent(new Event('online'));
+
+		expect(MockWebSocket.instances).toHaveLength(2);
+		const ws2 = MockWebSocket.instances[1];
+		ws2.open();
+
+		await expect.element(page.getByText('Online')).toBeVisible();
+		expect(ws2.send).toHaveBeenCalledTimes(1);
+		const resyncPayload = JSON.parse(ws2.send.mock.calls[0][0]);
+		expect(resyncPayload.type).toBe('sync');
+		expect(resyncPayload.ops.map((op: { itemName: string }) => op.itemName)).toEqual([
+			'Milk',
+			'Bread'
+		]);
+
+		ws1.disconnect();
+		await expect.element(page.getByText('Online')).toBeVisible();
+	});
+
+	it('removes offline and online window listeners when unmounted', async () => {
+		const addSpy = vi.spyOn(window, 'addEventListener');
+		const removeSpy = vi.spyOn(window, 'removeEventListener');
+
+		const { unmount } = render(Page);
+		await expect.element(page.getByRole('list')).toBeInTheDocument();
+
+		const offlineCall = addSpy.mock.calls.find(([type]) => type === 'offline');
+		const onlineCall = addSpy.mock.calls.find(([type]) => type === 'online');
+		expect(offlineCall).toBeDefined();
+		expect(onlineCall).toBeDefined();
+
+		unmount();
+
+		expect(removeSpy).toHaveBeenCalledWith('offline', offlineCall![1]);
+		expect(removeSpy).toHaveBeenCalledWith('online', onlineCall![1]);
+	});
 });

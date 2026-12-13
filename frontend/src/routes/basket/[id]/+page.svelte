@@ -59,13 +59,16 @@
 			if (!isMounted || isSocketActive()) return;
 			clearTimeout(reconnectTimeout);
 			console.log(`Connecting to ws ...`);
-			socket = new WebSocket(wsUrl);
-			socket.onopen = () => {
+			const ws = new WebSocket(wsUrl);
+			socket = ws;
+			ws.onopen = () => {
+				if (socket !== ws) return;
 				isConnected = true;
 				isSyncing = false;
 				flushPendingOps();
 			};
-			socket.onmessage = (event) => {
+			ws.onmessage = (event) => {
+				if (socket !== ws) return;
 				const data = JSON.parse(event.data);
 				if (data.type === 'full_list') {
 					serverItems = data.items;
@@ -78,7 +81,8 @@
 					flushPendingOps();
 				}
 			};
-			socket.onclose = () => {
+			ws.onclose = () => {
+				if (socket !== ws) return;
 				isConnected = false;
 				isSyncing = false;
 				if (isMounted) {
@@ -87,8 +91,9 @@
 					reconnectTimeout = setTimeout(connect, 2000);
 				}
 			};
-			socket.onerror = () => {
-				socket?.close();
+			ws.onerror = () => {
+				if (socket !== ws) return;
+				ws.close();
 			};
 		}
 		const onVisibilityChange = () => {
@@ -97,14 +102,35 @@
 				connect();
 			}
 		};
+		const onOffline = () => {
+			clearTimeout(reconnectTimeout);
+			isConnected = false;
+			isSyncing = false;
+			if (socket) {
+				const staleSocket = socket;
+				socket = undefined;
+				staleSocket.close();
+			}
+		};
+		const onOnline = () => {
+			connect();
+		};
 		document.addEventListener('visibilitychange', onVisibilityChange);
+		window.addEventListener('offline', onOffline);
+		window.addEventListener('online', onOnline);
 		connect();
 
 		return () => {
 			isMounted = false;
 			clearTimeout(reconnectTimeout);
 			document.removeEventListener('visibilitychange', onVisibilityChange);
-			if (socket) socket.close();
+			window.removeEventListener('offline', onOffline);
+			window.removeEventListener('online', onOnline);
+			if (socket) {
+				const activeSocket = socket;
+				socket = undefined;
+				activeSocket.close();
+			}
 		};
 	});
 
