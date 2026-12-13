@@ -54,6 +54,14 @@ var roomsMu sync.Mutex
 
 var store db.Store
 
+func newHTTPMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/", SPAHandler())
+	mux.HandleFunc("/ws", handleWebSocket)
+	mux.Handle("/metrics", newMetricsHandler())
+	return mux
+}
+
 func main() {
 	portPtr := flag.Int("p", 9090, "port")
 	flag.Parse()
@@ -65,11 +73,8 @@ func main() {
 	}
 	store = sqliteStore
 
-	http.Handle("/", SPAHandler())
-	http.HandleFunc("/ws", handleWebSocket)
-
 	fmt.Println("Running backend on port:", *portPtr)
-	err = http.ListenAndServe(fmt.Sprintf(":%d", *portPtr), nil)
+	err = http.ListenAndServe(fmt.Sprintf(":%d", *portPtr), newHTTPMux())
 	if err != nil {
 		fmt.Println("Error", err)
 	}

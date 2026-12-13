@@ -54,6 +54,13 @@ func (b *BasketRoom) Remove(client *Client) int {
 	return len(b.clients)
 }
 
+func (b *BasketRoom) ClientCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return len(b.clients)
+}
+
 func (b *BasketRoom) enqueueOrDropLocked(client *Client, payload []byte, toClose *[]*websocket.Conn) {
 	select {
 	case client.send <- payload:
