@@ -4,7 +4,7 @@ BINARY_NAME=goShop
 BUILD_DIR=target
 
 # The 'all' target is the default one executed when you just run 'make'
-.PHONY: all build test lint format check clean install deploy
+.PHONY: all build test lint format check security clean install deploy
 all: build
 
 build:
@@ -40,6 +40,12 @@ clean:
 install:
 	@echo "==> Installing..."
 	go mod tidy
+
+security:
+	@echo "==> Running govulncheck..."
+	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	@echo "==> Running gosec..."
+	go run github.com/securego/gosec/v2/cmd/gosec@latest ./...
 
 deploy:
 	@echo "==> Deploying..."

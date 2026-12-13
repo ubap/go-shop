@@ -4,7 +4,7 @@
 	test test-frontend test-backend test-e2e \
 	lint lint-frontend lint-backend \
 	format format-frontend format-backend \
-	check deploy
+	check security security-frontend security-backend deploy
 
 all: build
 
@@ -76,6 +76,16 @@ format-frontend:
 format-backend:
 	@echo "Formatting backend..."
 	@$(MAKE) -C backend format
+
+security: security-frontend security-backend
+
+security-frontend:
+	@echo "Running frontend security audit..."
+	@$(MAKE) -C frontend security
+
+security-backend: backend/dist
+	@echo "Running backend security checks..."
+	@$(MAKE) -C backend security
 
 deploy: build-frontend
 	@$(MAKE) -C backend deploy
