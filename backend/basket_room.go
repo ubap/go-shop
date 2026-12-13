@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"go-shop/backend/db"
-	"log"
+	"log/slog"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -70,7 +70,7 @@ func (b *BasketRoom) enqueueOrDropLocked(client *Client, payload []byte, toClose
 func (b *BasketRoom) marshalMessage(msg S2CMessage) []byte {
 	payload, err := json.Marshal(msg)
 	if err != nil {
-		log.Printf("Marshal %s failed for basket %s: %v", msg.Type, b.basketKey, err)
+		slog.Error("Marshal message failed", "type", msg.Type, "basket", b.basketKey, "err", err)
 		return nil
 	}
 	return payload
@@ -107,7 +107,7 @@ func (b *BasketRoom) Broadcast(msg S2CMessage) {
 func (b *BasketRoom) UpdateClients() {
 	basketItems, err := b.store.GetItemsForBasket(b.basketKey)
 	if err != nil {
-		log.Printf("GetItemsForBasket failed for basket %s: %v", b.basketKey, err)
+		slog.Error("GetItemsForBasket failed", "basket", b.basketKey, "err", err)
 		return
 	}
 
@@ -116,7 +116,7 @@ func (b *BasketRoom) UpdateClients() {
 
 func (b *BasketRoom) AddItem(itemID string, itemName string) {
 	if _, err := b.store.AddItemToBasket(b.basketKey, itemID, itemName); err != nil {
-		log.Printf("AddItem failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		slog.Error("AddItem failed", "basket", b.basketKey, "item", itemID, "err", err)
 		return
 	}
 	b.UpdateClients()
@@ -124,7 +124,7 @@ func (b *BasketRoom) AddItem(itemID string, itemName string) {
 
 func (b *BasketRoom) DeleteItem(itemID string) {
 	if err := b.store.DeleteItem(b.basketKey, itemID); err != nil {
-		log.Printf("DeleteItem failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		slog.Error("DeleteItem failed", "basket", b.basketKey, "item", itemID, "err", err)
 		return
 	}
 	b.UpdateClients()
@@ -132,7 +132,7 @@ func (b *BasketRoom) DeleteItem(itemID string) {
 
 func (b *BasketRoom) RestoreItem(itemID string) {
 	if err := b.store.RestoreItem(b.basketKey, itemID); err != nil {
-		log.Printf("RestoreItem failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		slog.Error("RestoreItem failed", "basket", b.basketKey, "item", itemID, "err", err)
 		return
 	}
 	b.UpdateClients()
@@ -140,7 +140,7 @@ func (b *BasketRoom) RestoreItem(itemID string) {
 
 func (b *BasketRoom) SetItemCompletion(itemID string, completed bool) {
 	if err := b.store.SetItemCompletion(b.basketKey, itemID, completed); err != nil {
-		log.Printf("SetItemCompletion failed for basket %s (item %s): %v", b.basketKey, itemID, err)
+		slog.Error("SetItemCompletion failed", "basket", b.basketKey, "item", itemID, "err", err)
 		return
 	}
 	b.UpdateClients()
@@ -172,7 +172,7 @@ func (b *BasketRoom) Sync(sender *Client, ops []SyncOp) {
 
 	basketItems, err := b.store.GetItemsForBasket(b.basketKey)
 	if err != nil {
-		log.Printf("GetItemsForBasket failed for basket %s: %v", b.basketKey, err)
+		slog.Error("GetItemsForBasket failed", "basket", b.basketKey, "err", err)
 		return
 	}
 
@@ -203,7 +203,7 @@ func (b *BasketRoom) applySyncOp(op SyncOp, idAliases map[string]string) bool {
 	case C2SAddItem:
 		returnedID, err := b.store.AddItemToBasket(b.basketKey, op.Id, normalizeItemName(op.ItemName))
 		if err != nil {
-			log.Printf("Sync AddItem failed for basket %s (op %s, item %s): %v", b.basketKey, op.OpId, op.Id, err)
+			slog.Error("Sync AddItem failed", "basket", b.basketKey, "op", op.OpId, "item", op.Id, "err", err)
 			return false
 		}
 		if returnedID != "" && returnedID != op.Id {
@@ -212,24 +212,24 @@ func (b *BasketRoom) applySyncOp(op SyncOp, idAliases map[string]string) bool {
 		return true
 	case C2SSetItemCompletion:
 		if err := b.store.SetItemCompletion(b.basketKey, targetID, op.Completed); err != nil {
-			log.Printf("Sync SetItemCompletion failed for basket %s (op %s, item %s): %v", b.basketKey, op.OpId, targetID, err)
+			slog.Error("Sync SetItemCompletion failed", "basket", b.basketKey, "op", op.OpId, "item", targetID, "err", err)
 			return false
 		}
 		return true
 	case C2SDeleteItem:
 		if err := b.store.DeleteItem(b.basketKey, targetID); err != nil {
-			log.Printf("Sync DeleteItem failed for basket %s (op %s, item %s): %v", b.basketKey, op.OpId, targetID, err)
+			slog.Error("Sync DeleteItem failed", "basket", b.basketKey, "op", op.OpId, "item", targetID, "err", err)
 			return false
 		}
 		return true
 	case C2SRestoreItem:
 		if err := b.store.RestoreItem(b.basketKey, targetID); err != nil {
-			log.Printf("Sync RestoreItem failed for basket %s (op %s, item %s): %v", b.basketKey, op.OpId, targetID, err)
+			slog.Error("Sync RestoreItem failed", "basket", b.basketKey, "op", op.OpId, "item", targetID, "err", err)
 			return false
 		}
 		return true
 	default:
-		log.Printf("Sync unknown op type %q for basket %s (op %s)", op.Type, b.basketKey, op.OpId)
+		slog.Warn("Sync unknown op type", "type", op.Type, "basket", b.basketKey, "op", op.OpId)
 		return false
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"go-shop/backend/db"
 	"io/fs"
 	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -141,13 +142,13 @@ func joinRoom(basketID string, client *Client) *BasketRoom {
 
 	basketItems, err := room.store.GetItemsForBasket(room.basketKey)
 	if err != nil {
-		log.Printf("GetItemsForBasket failed for basket %s: %v", basketID, err)
+		slog.Error("GetItemsForBasket failed", "basket", basketID, "err", err)
 		return room
 	}
 
 	payload, err := json.Marshal(S2CMessage{Type: S2CFullList, Items: basketItems})
 	if err != nil {
-		log.Printf("Marshal initial list failed for basket %s: %v", basketID, err)
+		slog.Error("Marshal initial list failed", "basket", basketID, "err", err)
 		return room
 	}
 
