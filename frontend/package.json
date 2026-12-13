@@ -13,8 +13,8 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
-		"test:e2e": "playwright test",
-		"test": "npm run test:unit -- --run"
+		"test:e2e": "node scripts/run-with-timeout.mjs 120 playwright test",
+		"test": "node scripts/run-with-timeout.mjs 60 vitest --run"
 	},
 	"devDependencies": {
 		"@eslint/compat": "^1.4.0",

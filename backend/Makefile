@@ -15,7 +15,7 @@ build:
 
 test:
 	@echo "==> Testing..."
-	go test -race -v ./...
+	go test -race -timeout 60s -v ./...
 
 lint:
 	@echo "==> Linting..."
