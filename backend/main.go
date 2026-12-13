@@ -69,7 +69,11 @@ func main() {
 	http.HandleFunc("/ws", handleWebSocket)
 
 	fmt.Println("Running backend on port:", *portPtr)
-	err = http.ListenAndServe(fmt.Sprintf(":%d", *portPtr), nil)
+	server := &http.Server{
+		Addr:              fmt.Sprintf(":%d", *portPtr),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	err = server.ListenAndServe()
 	if err != nil {
 		fmt.Println("Error", err)
 	}
