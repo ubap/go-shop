@@ -50,6 +50,9 @@ jobs:
     needs: frontend-ci
     runs-on: ubuntu-24.04
 
+    env:
+      GOTOOLCHAIN: local
+
     defaults:
       run:
         working-directory: ./backend

@@ -1,6 +1,6 @@
 module go-shop/backend
 
-go 1.25.7
+go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
