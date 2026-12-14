@@ -4,7 +4,7 @@ BINARY_NAME=goShop
 BUILD_DIR=target
 
 # The 'all' target is the default one executed when you just run 'make'
-.PHONY: all build test lint format check security clean install deploy
+.PHONY: all build dev test lint format check security clean install deploy
 all: build
 
 build:
@@ -12,6 +12,10 @@ build:
 	@mkdir -p $(BUILD_DIR)
 	go build -o $(BUILD_DIR)/$(BINARY_NAME) .
 	@echo "==> Done! Binary is at $(BUILD_DIR)/$(BINARY_NAME)"
+
+dev:
+	@echo "==> Starting Go backend..."
+	go run .
 
 test:
 	@echo "==> Testing..."

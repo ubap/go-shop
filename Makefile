@@ -1,6 +1,7 @@
 .PHONY: all build build-frontend build-backend \
 	clean clean-frontend clean-backend \
 	install install-frontend install-backend \
+	dev dev-frontend dev-backend \
 	test test-frontend test-backend test-e2e \
 	lint lint-frontend lint-backend \
 	format format-frontend format-backend \
@@ -48,6 +49,21 @@ install-frontend:
 install-backend:
 	@echo "Installing backend dependencies..."
 	@$(MAKE) -C backend install
+
+dev: backend/dist
+	@echo "Starting backend (:9090) and frontend (:5173)..."
+	@trap 'trap - INT TERM; kill 0 2>/dev/null' INT TERM; \
+	(cd backend && exec go run .) & \
+	(cd frontend && exec npm run dev) & \
+	wait
+
+dev-frontend:
+	@echo "Starting frontend..."
+	@$(MAKE) -C frontend dev
+
+dev-backend: backend/dist
+	@echo "Starting backend..."
+	@$(MAKE) -C backend dev
 
 test-frontend:
 	@echo "Testing frontend..."
