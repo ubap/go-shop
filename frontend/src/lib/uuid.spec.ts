@@ -19,7 +19,9 @@ describe('generateUUID', () => {
 
 	it('falls back to crypto.getRandomValues when crypto.randomUUID is unavailable', () => {
 		const realCrypto = globalThis.crypto;
-		const getRandomValues = vi.fn((buf: Uint8Array) => realCrypto.getRandomValues(buf));
+		const getRandomValues = vi.fn((buf: Uint8Array<ArrayBuffer>) =>
+			realCrypto.getRandomValues(buf)
+		);
 		vi.stubGlobal('crypto', { getRandomValues });
 
 		const id = generateUUID();

@@ -1,19 +1,16 @@
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { loadBasket } from '$lib/basketStorage';
-import type { Item } from '$lib/types';
+import { loadBasket } from '#lib/basketStorage.ts';
+import type { Item } from '#lib/types.ts';
 import Page from './+page.svelte';
 
-const TEST_BASKET_ID = '7d74de4b-dd45-4aa8-b6ba-11484bc92a93';
+const TEST_BASKET_ID = vi.hoisted(() => '7d74de4b-dd45-4aa8-b6ba-11484bc92a93');
 const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', () => ({
 	page: {
-		subscribe(run: (value: { params: { id: string } }) => void) {
-			run({ params: { id: TEST_BASKET_ID } });
-			return () => {};
-		}
+		params: { id: TEST_BASKET_ID }
 	}
 }));
 

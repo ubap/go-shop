@@ -1,7 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { generateUUID } from '$lib/uuid';
+	import { generateUUID } from '#lib/uuid.ts';
 
 	function createNewBasket() {
 		const uniqueId = generateUUID();

@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { page } from '$app/stores';
-	import { dev } from '$app/environment';
+	import { page } from '$app/state';
+	import { dev } from '$app/env';
 	import { afterNavigate } from '$app/navigation';
 	import { flip } from 'svelte/animate';
 	import { slide, fly } from 'svelte/transition';
-	import type { Item, SyncOp } from '$lib/types';
-	import { acknowledgeOps, applyOps } from '$lib/basketState';
-	import { loadBasket, saveBasket } from '$lib/basketStorage';
-	import { normalizeItemName } from '$lib/itemName';
-	import { generateUUID } from '$lib/uuid';
+	import type { Item, SyncOp } from '#lib/types.ts';
+	import { acknowledgeOps, applyOps } from '#lib/basketState.ts';
+	import { loadBasket, saveBasket } from '#lib/basketStorage.ts';
+	import { normalizeItemName } from '#lib/itemName.ts';
+	import { generateUUID } from '#lib/uuid.ts';
 
-	let activeBasketId = $page.params.id ?? '';
+	let activeBasketId = page.params.id ?? '';
 	const stored = loadBasket(activeBasketId);
 	let initialServerItems: Item[] = stored.cachedItems;
 	if (typeof window !== 'undefined' && Array.isArray(window.__INITIAL_DATA__)) {
@@ -33,7 +33,7 @@
 	let undoTimeout: ReturnType<typeof setTimeout> | undefined;
 
 	$effect(() => {
-		const basketId = $page.params.id ?? '';
+		const basketId = page.params.id ?? '';
 		if (basketId !== activeBasketId) {
 			activeBasketId = basketId;
 			const nextStored = loadBasket(basketId);
@@ -279,7 +279,7 @@
 	</ul>
 
 	<div class="list-footer">
-		<span class="footer-id">List ID: {$page.params.id}</span>
+		<span class="footer-id">List ID: {page.params.id}</span>
 		<br />
 		<button
 			class="btn-copy"
