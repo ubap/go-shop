@@ -2,13 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveBasket } from './basketStorage';
 import {
 	MAX_RECENT_BASKETS,
+	PWA_SESSION_KEY,
 	RECENT_BASKETS_KEY,
 	extractBasketIdFromInput,
 	getAutoOpenBasketId,
 	getLastBasketId,
 	getRecentBasketSummary,
+	isPwaSessionActive,
+	isStandaloneDisplayMode,
 	isValidBasketId,
 	loadRecentBaskets,
+	markPwaSessionActive,
 	recordRecentBasket,
 	removeRecentBasket
 } from './recentBaskets';
@@ -192,5 +196,53 @@ describe('recentBaskets', () => {
 		expect(getAutoOpenBasketId('?source=web', BASKET_1)).toBeNull();
 		expect(getAutoOpenBasketId('?source=pwa', null)).toBeNull();
 		expect(getAutoOpenBasketId('?source=pwa', UUID_V1)).toBeNull();
+	});
+
+	it('detects standalone display mode via matchMedia or navigator.standalone', () => {
+		const standaloneWindow = {
+			matchMedia: (query: string) => ({ matches: query === '(display-mode: standalone)' })
+		};
+		const browserWindow = {
+			matchMedia: () => ({ matches: false })
+		};
+
+		expect(isStandaloneDisplayMode(standaloneWindow, { standalone: false })).toBe(true);
+		expect(isStandaloneDisplayMode(browserWindow, { standalone: true })).toBe(true);
+		expect(isStandaloneDisplayMode(browserWindow, { standalone: false })).toBe(false);
+		expect(isStandaloneDisplayMode(undefined, undefined)).toBe(false);
+	});
+
+	it('tracks PWA session flag safely in sessionStorage', () => {
+		const storage = createMemoryStorage();
+		expect(isPwaSessionActive(storage)).toBe(false);
+
+		markPwaSessionActive(storage);
+		expect(storage.getItem(PWA_SESSION_KEY)).toBe('1');
+		expect(isPwaSessionActive(storage)).toBe(true);
+
+		const throwingStorage = {
+			getItem() {
+				throw new Error('SecurityError');
+			},
+			setItem() {
+				throw new Error('SecurityError');
+			}
+		};
+		expect(isPwaSessionActive(throwingStorage)).toBe(false);
+		expect(() => markPwaSessionActive(throwingStorage)).not.toThrow();
+	});
+
+	it('auto-opens last basket on fresh standalone launch without source=pwa, but not within an active session', () => {
+		expect(getAutoOpenBasketId('', BASKET_1, { standalone: true, sessionActive: false })).toBe(
+			BASKET_1
+		);
+		expect(
+			getAutoOpenBasketId('', BASKET_1.toUpperCase(), { standalone: true, sessionActive: false })
+		).toBe(BASKET_1);
+		expect(getAutoOpenBasketId('', BASKET_1, { standalone: true, sessionActive: true })).toBeNull();
+		expect(
+			getAutoOpenBasketId('', BASKET_1, { standalone: false, sessionActive: false })
+		).toBeNull();
+		expect(getAutoOpenBasketId('', null, { standalone: true, sessionActive: false })).toBeNull();
 	});
 });

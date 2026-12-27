@@ -22,12 +22,15 @@ describe('/+page.svelte', () => {
 
 	beforeEach(() => {
 		localStorage.clear();
+		sessionStorage.clear();
 		navMocks.goto.mockClear();
 		window.history.replaceState({}, '', '/');
 	});
 
 	afterEach(() => {
 		localStorage.clear();
+		sessionStorage.clear();
+		vi.restoreAllMocks();
 		window.history.replaceState({}, '', originalUrl);
 	});
 
@@ -120,5 +123,31 @@ describe('/+page.svelte', () => {
 		await input.fill(BASKET_2.toUpperCase());
 		await openButton.click();
 		expect(navMocks.goto).toHaveBeenCalledWith(`/basket/${BASKET_2}`);
+	});
+
+	it('auto-redirects on fresh standalone launch without ?source=pwa, then stays on / inside the same session', async () => {
+		vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+			matches: query === '(display-mode: standalone)',
+			media: query,
+			onchange: null,
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			dispatchEvent: vi.fn()
+		}));
+
+		recordRecentBasket(BASKET_1, 100);
+		recordRecentBasket(BASKET_2, 200);
+
+		const firstRender = render(Page);
+		await expect.poll(() => navMocks.goto.mock.calls.length).toBe(1);
+		expect(navMocks.goto).toHaveBeenCalledWith(`/basket/${BASKET_2}`, { replaceState: true });
+		firstRender.unmount();
+
+		navMocks.goto.mockClear();
+		render(Page);
+		await expect.element(page.getByRole('heading', { name: 'Recent Baskets' })).toBeVisible();
+		expect(navMocks.goto).not.toHaveBeenCalled();
 	});
 });

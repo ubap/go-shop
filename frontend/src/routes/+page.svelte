@@ -6,7 +6,10 @@
 		getAutoOpenBasketId,
 		getLastBasketId,
 		getRecentBasketSummary,
+		isPwaSessionActive,
+		isStandaloneDisplayMode,
 		loadRecentBaskets,
+		markPwaSessionActive,
 		removeRecentBasket,
 		type RecentBasket,
 		type RecentBasketSummary
@@ -27,7 +30,11 @@
 	let openError = $state('');
 
 	$effect(() => {
-		const autoOpenId = getAutoOpenBasketId(window.location.search, getLastBasketId());
+		const autoOpenId = getAutoOpenBasketId(window.location.search, getLastBasketId(), {
+			standalone: isStandaloneDisplayMode(),
+			sessionActive: isPwaSessionActive()
+		});
+		markPwaSessionActive();
 		if (autoOpenId) {
 			goto(resolve('/basket/[id]', { id: autoOpenId }), { replaceState: true });
 			return;

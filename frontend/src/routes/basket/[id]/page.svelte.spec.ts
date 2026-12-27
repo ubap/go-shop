@@ -2,7 +2,7 @@ import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { loadBasket } from '#lib/basketStorage.ts';
-import { getLastBasketId, loadRecentBaskets } from '#lib/recentBaskets.ts';
+import { getLastBasketId, isPwaSessionActive, loadRecentBaskets } from '#lib/recentBaskets.ts';
 import type { Item } from '#lib/types.ts';
 import Page from './+page.svelte';
 
@@ -60,12 +60,14 @@ const listItemTexts = () =>
 describe('/basket/[id]/+page.svelte', () => {
 	beforeEach(() => {
 		localStorage.clear();
+		sessionStorage.clear();
 		MockWebSocket.instances = [];
 		vi.stubGlobal('WebSocket', MockWebSocket);
 	});
 
 	afterEach(() => {
 		localStorage.clear();
+		sessionStorage.clear();
 		delete window.__INITIAL_DATA__;
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
@@ -441,6 +443,7 @@ describe('/basket/[id]/+page.svelte', () => {
 
 		expect(getLastBasketId()).toBe(TEST_BASKET_ID);
 		expect(loadRecentBaskets().map((b) => b.id)).toContain(TEST_BASKET_ID);
+		expect(isPwaSessionActive()).toBe(true);
 	});
 
 	it('renders a home link in the basket header pointing to /', async () => {

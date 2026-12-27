@@ -9,7 +9,7 @@
 	import { acknowledgeOps, applyOps, areItemListsEqual } from '#lib/basketState.ts';
 	import { loadBasket, saveBasket } from '#lib/basketStorage.ts';
 	import { normalizeItemName } from '#lib/itemName.ts';
-	import { recordRecentBasket } from '#lib/recentBaskets.ts';
+	import { markPwaSessionActive, recordRecentBasket } from '#lib/recentBaskets.ts';
 	import { generateUUID } from '#lib/uuid.ts';
 
 	let activeBasketId = page.params.id ?? '';
@@ -51,6 +51,7 @@
 			isSyncing = false;
 		}
 		recordRecentBasket(basketId);
+		markPwaSessionActive();
 
 		const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 		let wsUrl = '';

@@ -2,6 +2,7 @@ import { applyOps } from './basketState';
 import { loadBasket } from './basketStorage';
 
 export const RECENT_BASKETS_KEY = 'goshop:recentBaskets';
+export const PWA_SESSION_KEY = 'goshop:pwaSessionActive';
 export const MAX_RECENT_BASKETS = 20;
 
 const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -128,11 +129,72 @@ export function extractBasketIdFromInput(input: string): string | null {
 	return match ? normalizeBasketId(match[1]) : null;
 }
 
-export function getAutoOpenBasketId(search: string, lastBasketId: string | null): string | null {
+export interface AutoOpenOptions {
+	standalone?: boolean;
+	sessionActive?: boolean;
+}
+
+export interface MatchMediaWindowLike {
+	matchMedia?: (query: string) => { matches: boolean };
+}
+
+export interface StandaloneNavigatorLike {
+	standalone?: boolean;
+}
+
+export interface SessionStorageLike {
+	getItem(key: string): string | null;
+	setItem(key: string, value: string): void;
+}
+
+export function isStandaloneDisplayMode(
+	win: MatchMediaWindowLike | undefined = typeof window !== 'undefined' ? window : undefined,
+	nav: StandaloneNavigatorLike | undefined = typeof navigator !== 'undefined'
+		? (navigator as StandaloneNavigatorLike)
+		: undefined
+): boolean {
+	if (win?.matchMedia?.('(display-mode: standalone)').matches) return true;
+	return nav?.standalone === true;
+}
+
+export function isPwaSessionActive(
+	storage: SessionStorageLike | undefined = typeof sessionStorage !== 'undefined'
+		? sessionStorage
+		: undefined
+): boolean {
+	if (!storage) return false;
+	try {
+		return storage.getItem(PWA_SESSION_KEY) === '1';
+	} catch {
+		return false;
+	}
+}
+
+export function markPwaSessionActive(
+	storage: SessionStorageLike | undefined = typeof sessionStorage !== 'undefined'
+		? sessionStorage
+		: undefined
+): void {
+	if (!storage) return;
+	try {
+		storage.setItem(PWA_SESSION_KEY, '1');
+	} catch {
+		// Ignore storage restrictions (e.g., private mode).
+	}
+}
+
+export function getAutoOpenBasketId(
+	search: string,
+	lastBasketId: string | null,
+	options: AutoOpenOptions = {}
+): string | null {
 	if (!lastBasketId) return null;
 	const id = normalizeBasketId(lastBasketId);
 	if (!id) return null;
 
 	const params = new URLSearchParams(search);
-	return params.get('source') === 'pwa' ? id : null;
+	if (params.get('source') === 'pwa') return id;
+	if (options.standalone && !options.sessionActive) return id;
+
+	return null;
 }
