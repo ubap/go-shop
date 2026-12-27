@@ -33,7 +33,7 @@ describe('Web App Manifest and PWA meta tags', () => {
 		expect(manifest.name).toBe('Shopping List');
 		expect(manifest.short_name).toBe('ShopList');
 		expect(manifest.description.trim().length).toBeGreaterThan(0);
-		expect(manifest.start_url).toBe('/');
+		expect(manifest.start_url).toBe('/?source=pwa');
 		expect(manifest.scope).toBe('/');
 		expect(manifest.display).toBe('standalone');
 		expect(manifest.background_color).toBe('#ffffff');

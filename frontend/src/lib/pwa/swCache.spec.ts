@@ -188,6 +188,28 @@ describe('swCache', () => {
 		expect(await response.text()).toBe('cached-shell');
 	});
 
+	it('falls back to precached app shell on offline navigation to /?source=pwa', async () => {
+		const { caches } = createMemoryCacheStorage({
+			'goshop-cache-v1': {
+				'/': new Response('cached-shell', { status: 200 })
+			}
+		});
+		const fetchFn = vi.fn(async () => {
+			throw new TypeError('Failed to fetch');
+		});
+		const req = makeRequest(`${ORIGIN}/?source=pwa`, { mode: 'navigate' });
+
+		const response = await handleFetch(req, {
+			caches,
+			cacheName: 'goshop-cache-v1',
+			precacheUrls: new Set(['/']),
+			fetchFn
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe('cached-shell');
+	});
+
 	it('returns 503 Response on offline navigation when cache is empty', async () => {
 		const { caches } = createMemoryCacheStorage({
 			'goshop-cache-v1': {}
