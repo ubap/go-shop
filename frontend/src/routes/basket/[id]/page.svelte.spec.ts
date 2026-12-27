@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { loadBasket } from '#lib/basketStorage.ts';
+import { getLastBasketId, loadRecentBaskets } from '#lib/recentBaskets.ts';
 import type { Item } from '#lib/types.ts';
 import Page from './+page.svelte';
 
@@ -432,5 +433,21 @@ describe('/basket/[id]/+page.svelte', () => {
 		expect(rowsAfterAck[1]).toBe(initialMilkRow);
 		expect(abortSpy).not.toHaveBeenCalled();
 		expect(listItemTexts()).toEqual(['Bread ✕', 'Milk ✕']);
+	});
+
+	it('records the opened basket ID in recent baskets', async () => {
+		render(Page);
+		await expect.element(page.getByRole('list')).toBeInTheDocument();
+
+		expect(getLastBasketId()).toBe(TEST_BASKET_ID);
+		expect(loadRecentBaskets().map((b) => b.id)).toContain(TEST_BASKET_ID);
+	});
+
+	it('renders a home link in the basket header pointing to /', async () => {
+		render(Page);
+
+		const homeLink = page.getByRole('link', { name: /Shopping List/i });
+		await expect.element(homeLink).toBeVisible();
+		await expect.element(homeLink).toHaveAttribute('href', '/');
 	});
 });

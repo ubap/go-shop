@@ -2,12 +2,14 @@
 	import { page } from '$app/state';
 	import { dev } from '$app/env';
 	import { afterNavigate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { flip } from 'svelte/animate';
 	import { fade, fly } from 'svelte/transition';
 	import type { Item, SyncOp } from '#lib/types.ts';
 	import { acknowledgeOps, applyOps, areItemListsEqual } from '#lib/basketState.ts';
 	import { loadBasket, saveBasket } from '#lib/basketStorage.ts';
 	import { normalizeItemName } from '#lib/itemName.ts';
+	import { recordRecentBasket } from '#lib/recentBaskets.ts';
 	import { generateUUID } from '#lib/uuid.ts';
 
 	let activeBasketId = page.params.id ?? '';
@@ -48,6 +50,7 @@
 			pendingOps = nextStored.pendingOps;
 			isSyncing = false;
 		}
+		recordRecentBasket(basketId);
 
 		const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 		let wsUrl = '';
@@ -235,12 +238,14 @@
 
 <header class="app-header">
 	<div class="header-content">
-		<div class="header-brand">
-			<span class="logo">🛒</span>
-			<div>
-				<h1 class="app-title">Shopping List</h1>
+		<a class="header-brand-link" href={resolve('/')}>
+			<div class="header-brand">
+				<span class="logo">🛒</span>
+				<div>
+					<h1 class="app-title">Shopping List</h1>
+				</div>
 			</div>
-		</div>
+		</a>
 
 		<div class="header-status" title={isConnected ? 'Connected' : 'Disconnected'}>
 			<span class="status-dot" class:connected={isConnected} class:disconnected={!isConnected}
@@ -549,6 +554,22 @@
 		border-bottom: 1px solid #eaeaea;
 		background-color: #ffffff;
 		padding: 12px 20px;
+	}
+
+	.header-brand-link {
+		text-decoration: none;
+		color: inherit;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		border-radius: 6px;
+		padding: 2px 4px;
+		margin-left: -4px;
+		transition: background-color 0.2s;
+	}
+
+	.header-brand-link:hover {
+		background-color: #f5f5f5;
 	}
 
 	.header-brand {
