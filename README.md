@@ -47,6 +47,19 @@ Available `backend/deploy.sh` environment variables:
 
 
 
+## PWA & Offline Support
+
+The app is a Progressive Web App built on SvelteKit 3's native Service Worker support:
+
+- **Offline app shell & sync**: On install, `/service-worker.js` precaches the clean `/` app shell and immutable static assets (`goshop-cache-<version>`). Navigations use a Network-First strategy and fall back to the cached `/` shell without caching per-basket HTML (preventing stale `window.__INITIAL_DATA__`). Pending edits are persisted in `localStorage` per basket and synced over WebSocket when connectivity returns.
+- **Controlled updates**: New Service Worker builds wait until confirmed. When an update is ready, an in-app `"New version available"` prompt lets the user trigger `Reload` (sending `SKIP_WAITING` and reloading once) or `Dismiss`. Service Worker registration is disabled in `dev` and unit-test environments.
+- **Production HTTPS requirement**: Service Workers require a Secure Context — serve the binary behind **HTTPS** in production (locally, `http://localhost` and `http://127.0.0.1` are treated as secure).
+- **Regenerating icons**: To rebuild PNG icons (`192×192`, `512×512`, maskable `512×512`, and `apple-touch-icon.png`) from `frontend/static/icons/*.svg`, run:
+
+```bash
+cd frontend && node scripts/generate-icons.mjs
+```
+
 ## Notes
 * Front end communicated with backend over websocket.
 * Item is identified by its name, case-insensitive.
