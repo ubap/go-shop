@@ -44,6 +44,7 @@ export default defineConfig({
 
 				test: {
 					name: 'client',
+					fileParallelism: false,
 
 					browser: {
 						enabled: true,

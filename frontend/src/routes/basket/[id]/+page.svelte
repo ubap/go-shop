@@ -211,7 +211,7 @@
 
 	function restoreItem() {
 		if (lastDeletedItem == null) return;
-		const id = lastDeletedItem.id;
+		const item = lastDeletedItem;
 		showUndo = false;
 		clearTimeout(undoTimeout);
 		lastDeletedItem = null;
@@ -219,7 +219,9 @@
 		enqueueOp({
 			opId: generateUUID(),
 			type: 'restoreItem',
-			id
+			id: item.id,
+			itemName: item.name,
+			completed: item.completed
 		});
 	}
 </script>

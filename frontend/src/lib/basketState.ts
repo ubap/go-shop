@@ -72,9 +72,20 @@ export function applyOps(serverItems: readonly Item[], pendingOps: readonly Sync
 			}
 			case 'restoreItem': {
 				const entry = findById(op.id, true);
-				if (!entry) break;
-				entry.deleted = false;
-				entry.touchedSeq = nextSeq++;
+				if (entry) {
+					entry.deleted = false;
+					entry.touchedSeq = nextSeq++;
+					break;
+				}
+				if (op.itemName && !findById(op.id, false)) {
+					entries.push({
+						id: op.id,
+						name: op.itemName,
+						completed: op.completed ?? false,
+						deleted: false,
+						touchedSeq: nextSeq++
+					});
+				}
 				break;
 			}
 		}

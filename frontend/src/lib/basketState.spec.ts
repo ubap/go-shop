@@ -122,6 +122,22 @@ describe('applyOps', () => {
 
 		expect(result).toEqual([{ id: ID_4, name: 'Bread', completed: false }]);
 	});
+
+	it('optimistically restores an already-acked deleted item when restoreItem carries itemName', () => {
+		const serverItems: Item[] = [{ id: ID_2, name: 'Bread', completed: false }];
+
+		const result = applyOps(serverItems, [
+			{ opId: 'op-1', type: 'restoreItem', id: ID_1, itemName: 'Milk', completed: false },
+			{ opId: 'op-2', type: 'restoreItem', id: ID_3, itemName: 'Eggs', completed: true },
+			{ opId: 'op-3', type: 'restoreItem', id: ID_4 }
+		]);
+
+		expect(result).toEqual([
+			{ id: ID_1, name: 'Milk', completed: false },
+			{ id: ID_2, name: 'Bread', completed: false },
+			{ id: ID_3, name: 'Eggs', completed: true }
+		]);
+	});
 });
 
 describe('acknowledgeOps', () => {

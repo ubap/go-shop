@@ -32,8 +32,12 @@ function isValidSyncOp(value: unknown): value is SyncOp {
 		case 'setItemCompletion':
 			return typeof value.completed === 'boolean';
 		case 'deleteItem':
-		case 'restoreItem':
 			return true;
+		case 'restoreItem':
+			return (
+				(value.itemName === undefined || typeof value.itemName === 'string') &&
+				(value.completed === undefined || typeof value.completed === 'boolean')
+			);
 		default:
 			return false;
 	}

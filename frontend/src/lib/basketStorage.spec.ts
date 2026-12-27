@@ -80,6 +80,29 @@ describe('basketStorage', () => {
 		});
 	});
 
+	it('accepts restoreItem ops with optional itemName/completed and drops malformed optional fields', () => {
+		localStorage.setItem(
+			basketStorageKey(BASKET_1),
+			JSON.stringify({
+				cachedItems: [],
+				pendingOps: [
+					{ opId: 'r-1', type: 'restoreItem', id: ITEM_1 },
+					{ opId: 'r-2', type: 'restoreItem', id: ITEM_1, itemName: 'Milk', completed: true },
+					{ opId: 'r-3', type: 'restoreItem', id: ITEM_1, itemName: 42 },
+					{ opId: 'r-4', type: 'restoreItem', id: ITEM_1, completed: 'yes' }
+				]
+			})
+		);
+
+		expect(loadBasket(BASKET_1)).toEqual({
+			cachedItems: [],
+			pendingOps: [
+				{ opId: 'r-1', type: 'restoreItem', id: ITEM_1 },
+				{ opId: 'r-2', type: 'restoreItem', id: ITEM_1, itemName: 'Milk', completed: true }
+			]
+		});
+	});
+
 	it('does not throw when localStorage throws', () => {
 		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		vi.stubGlobal('localStorage', {

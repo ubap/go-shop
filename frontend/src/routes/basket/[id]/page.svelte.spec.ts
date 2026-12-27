@@ -163,6 +163,7 @@ describe('/basket/[id]/+page.svelte', () => {
 			ackedOpIds: [deletePayload.ops[0].opId]
 		});
 
+		await expect.element(page.getByRole('checkbox', { name: 'Milk' })).not.toBeInTheDocument();
 		const undoButton = page.getByRole('button', { name: 'Undo' });
 		await expect.element(undoButton).toBeVisible();
 
