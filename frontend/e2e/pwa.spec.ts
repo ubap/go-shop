@@ -12,6 +12,7 @@ interface ManifestIcon {
 interface WebAppManifest {
 	name: string;
 	short_name: string;
+	start_url: string;
 	icons: ManifestIcon[];
 }
 
@@ -37,6 +38,7 @@ test.describe('PWA manifest, service worker, and offline navigation E2E', () => 
 
 			const manifest = (await manifestRes.json()) as WebAppManifest;
 			expect(manifest.name).toBe('Shopping List');
+			expect(manifest.start_url).toBe('/?source=pwa');
 			expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
 			for (const icon of manifest.icons) {
@@ -169,6 +171,66 @@ test.describe('PWA manifest, service worker, and offline navigation E2E', () => 
 			await expect(client2.page.getByRole('listitem')).toHaveText(['Coffee ✕']);
 		} finally {
 			await client2?.close();
+			await backend.cleanup();
+		}
+	});
+
+	test('auto-resumes last basket on /?source=pwa (online and offline) and switches via Recent Baskets', async ({
+		page
+	}) => {
+		const backend = await startBackend();
+
+		try {
+			await page.goto(`${backend.baseUrl}/`);
+			await waitForServiceWorkerControl(page);
+
+			await page.getByRole('button', { name: 'Create New Basket' }).click();
+			await expect(page).toHaveURL(
+				/\/basket\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+			);
+			const basket1Url = page.url();
+			const basket1Id = basket1Url.split('/').pop() ?? '';
+			await expect(page.getByText('Online')).toBeVisible();
+
+			await addItem(page, 'Eggs');
+			await addItem(page, 'Milk');
+			await waitForSyncIdle(page, basket1Id);
+
+			await page.getByRole('link', { name: /Shopping List/i }).click();
+			await expect(page.getByRole('heading', { name: 'Recent Baskets' })).toBeVisible();
+			await expect(page.getByText('Milk, Eggs')).toBeVisible();
+
+			await page.getByRole('button', { name: 'Create New Basket' }).click();
+			await expect(page).toHaveURL(
+				/\/basket\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+			);
+			const basket2Url = page.url();
+			const basket2Id = basket2Url.split('/').pop() ?? '';
+			await expect(page.getByText('Online')).toBeVisible();
+
+			await addItem(page, 'Coffee');
+			await waitForSyncIdle(page, basket2Id);
+
+			// Online PWA launch auto-resumes the last active basket.
+			await page.goto(`${backend.baseUrl}/?source=pwa`);
+			await expect(page).toHaveURL(basket2Url);
+			await expect(page.getByRole('listitem')).toHaveText(['Coffee ✕']);
+
+			// Cold offline PWA launch also auto-resumes the last active basket.
+			await backend.stop();
+			await page.goto(`${backend.baseUrl}/?source=pwa`);
+			await expect(page).toHaveURL(basket2Url);
+			await expect(page.getByText('Offline')).toBeVisible();
+			await expect(page.getByRole('listitem')).toHaveText(['Coffee ✕']);
+
+			// Navigate back via header link while offline and switch to Basket 1.
+			await page.getByRole('link', { name: /Shopping List/i }).click();
+			await expect(page.getByRole('heading', { name: 'Recent Baskets' })).toBeVisible();
+			await page.getByRole('link', { name: /Milk, Eggs/ }).click();
+			await expect(page).toHaveURL(basket1Url);
+			await expect(page.getByText('Offline')).toBeVisible();
+			await expect(page.getByRole('listitem')).toHaveText(['Milk ✕', 'Eggs ✕']);
+		} finally {
 			await backend.cleanup();
 		}
 	});
