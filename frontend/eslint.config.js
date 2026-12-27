@@ -26,6 +26,10 @@ export default defineConfig(
 		}
 	},
 	{
+		files: ['src/service-worker/**/*.ts'],
+		languageOptions: { globals: { ...globals.serviceworker } }
+	},
+	{
 		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
 
 		languageOptions: {
