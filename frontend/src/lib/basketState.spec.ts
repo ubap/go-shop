@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acknowledgeOps, applyOps } from './basketState';
+import { acknowledgeOps, applyOps, areItemListsEqual } from './basketState';
 import type { Item, SyncOp } from './types';
 
 const ID_1 = '11111111-1111-4111-8111-111111111111';
@@ -155,5 +155,36 @@ describe('acknowledgeOps', () => {
 		const remaining = acknowledgeOps(ops, []);
 		expect(remaining).toEqual(ops);
 		expect(remaining).not.toBe(ops);
+	});
+});
+
+describe('areItemListsEqual', () => {
+	it('returns true for empty arrays and lists with matching id, name, and completed in the same order', () => {
+		expect(areItemListsEqual([], [])).toBe(true);
+		expect(
+			areItemListsEqual(
+				[
+					{ id: ID_1, name: 'Milk', completed: false },
+					{ id: ID_2, name: 'Bread', completed: true }
+				],
+				[
+					{ id: ID_1, name: 'Milk', completed: false },
+					{ id: ID_2, name: 'Bread', completed: true }
+				]
+			)
+		).toBe(true);
+	});
+
+	it('returns false on length, order, id, name, or completed mismatch', () => {
+		const base: Item[] = [
+			{ id: ID_1, name: 'Milk', completed: false },
+			{ id: ID_2, name: 'Bread', completed: true }
+		];
+
+		expect(areItemListsEqual(base, [base[0]])).toBe(false);
+		expect(areItemListsEqual(base, [base[1], base[0]])).toBe(false);
+		expect(areItemListsEqual(base, [{ ...base[0], id: ID_3 }, base[1]])).toBe(false);
+		expect(areItemListsEqual(base, [{ ...base[0], name: 'milk' }, base[1]])).toBe(false);
+		expect(areItemListsEqual(base, [{ ...base[0], completed: true }, base[1]])).toBe(false);
 	});
 });

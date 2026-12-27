@@ -3,9 +3,9 @@
 	import { dev } from '$app/env';
 	import { afterNavigate } from '$app/navigation';
 	import { flip } from 'svelte/animate';
-	import { slide, fly } from 'svelte/transition';
+	import { fade, fly } from 'svelte/transition';
 	import type { Item, SyncOp } from '#lib/types.ts';
-	import { acknowledgeOps, applyOps } from '#lib/basketState.ts';
+	import { acknowledgeOps, applyOps, areItemListsEqual } from '#lib/basketState.ts';
 	import { loadBasket, saveBasket } from '#lib/basketStorage.ts';
 	import { normalizeItemName } from '#lib/itemName.ts';
 	import { generateUUID } from '#lib/uuid.ts';
@@ -20,7 +20,14 @@
 
 	let serverItems: Item[] = $state(initialServerItems);
 	let pendingOps: SyncOp[] = $state(stored.pendingOps);
-	let items: Item[] = $derived(applyOps(serverItems, pendingOps));
+	let items: Item[] = $state.raw(applyOps(initialServerItems, stored.pendingOps));
+
+	$effect.pre(() => {
+		const nextItems = applyOps(serverItems, pendingOps);
+		if (!areItemListsEqual(items, nextItems)) {
+			items = nextItems;
+		}
+	});
 	let newItem: string = $state('');
 	let inputRef: HTMLInputElement | undefined = $state();
 
@@ -262,8 +269,8 @@
 		{#each items as item (item.id)}
 			<li
 				class={item.completed ? 'completed' : ''}
-				animate:flip={{ duration: 300 }}
-				transition:slide|local
+				animate:flip={{ duration: 200 }}
+				transition:fade={{ duration: 150 }}
 			>
 				<label class="row-label">
 					<input

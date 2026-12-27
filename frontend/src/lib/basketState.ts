@@ -108,3 +108,14 @@ export function acknowledgeOps(
 	const ackedSet = new Set(ackedOpIds);
 	return pendingOps.filter((op) => !ackedSet.has(op.opId));
 }
+
+/** Reports whether two item lists have identical id, name, and completed values in the same order. */
+export function areItemListsEqual(a: readonly Item[], b: readonly Item[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (a[i].id !== b[i].id || a[i].name !== b[i].name || a[i].completed !== b[i].completed) {
+			return false;
+		}
+	}
+	return true;
+}

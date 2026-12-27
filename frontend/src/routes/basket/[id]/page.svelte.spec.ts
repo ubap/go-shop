@@ -394,4 +394,43 @@ describe('/basket/[id]/+page.svelte', () => {
 		expect(removeSpy).toHaveBeenCalledWith('offline', offlineCall![1]);
 		expect(removeSpy).toHaveBeenCalledWith('online', onlineCall![1]);
 	});
+
+	it('preserves existing list item DOM nodes and avoids restarting flip animations when sync_result matches optimistic state', async () => {
+		window.__INITIAL_DATA__ = [
+			{ id: '11111111-1111-4111-8111-111111111111', name: 'Milk', completed: false }
+		];
+
+		render(Page);
+		const ws = MockWebSocket.instances[0];
+		ws.open();
+
+		const initialMilkRow = page.getByRole('listitem').elements()[0];
+		expect(initialMilkRow).toBeDefined();
+
+		await page.getByPlaceholder('Add item...').fill('Bread');
+		await page.getByRole('button', { name: 'Add' }).click();
+
+		const syncPayload = JSON.parse(ws.send.mock.calls[0][0]);
+		const addedOp = syncPayload.ops[0];
+		const rowsAfterOptimisticAdd = page.getByRole('listitem').elements();
+		const milkAnimationsBeforeAck = rowsAfterOptimisticAdd[1].getAnimations();
+		const abortSpy = vi.spyOn(milkAnimationsBeforeAck[0] ?? new Animation(), 'cancel');
+
+		ws.receive({
+			type: 'sync_result',
+			items: [
+				{ id: addedOp.id, name: 'Bread', completed: false },
+				{ id: '11111111-1111-4111-8111-111111111111', name: 'Milk', completed: false }
+			],
+			ackedOpIds: [addedOp.opId]
+		});
+
+		await expect.element(page.getByRole('checkbox', { name: 'Bread' })).toBeVisible();
+		const rowsAfterAck = page.getByRole('listitem').elements();
+		expect(rowsAfterAck).toHaveLength(2);
+		expect(rowsAfterAck[0]).toBe(rowsAfterOptimisticAdd[0]);
+		expect(rowsAfterAck[1]).toBe(initialMilkRow);
+		expect(abortSpy).not.toHaveBeenCalled();
+		expect(listItemTexts()).toEqual(['Bread ✕', 'Milk ✕']);
+	});
 });
