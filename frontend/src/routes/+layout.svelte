@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { dev } from '$app/env';
+	import OfflineBanner from '#lib/components/OfflineBanner.svelte';
 	import UpdatePrompt from '#lib/components/UpdatePrompt.svelte';
+	import { getInitialOnlineStatus, subscribeNetworkStatus } from '#lib/pwa/networkStatus.ts';
 	import {
 		registerServiceWorker,
 		shouldRegisterServiceWorker,
@@ -9,8 +11,15 @@
 
 	let { children } = $props();
 
+	let isOnline = $state(getInitialOnlineStatus());
 	let updateAvailable = $state(false);
 	let swController: SwController | undefined;
+
+	$effect(() => {
+		return subscribeNetworkStatus((online) => {
+			isOnline = online;
+		});
+	});
 
 	$effect(() => {
 		const controller = registerServiceWorker({
@@ -27,6 +36,8 @@
 		};
 	});
 </script>
+
+<OfflineBanner visible={!isOnline} />
 
 {@render children()}
 

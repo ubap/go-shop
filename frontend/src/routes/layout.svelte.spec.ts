@@ -87,4 +87,21 @@ describe('/+layout.svelte', () => {
 		unmount();
 		expect(swMocks.controller.dispose).toHaveBeenCalledTimes(1);
 	});
+
+	it('shows OfflineBanner on window offline event and hides it on window online event', async () => {
+		const children = createRawSnippet(() => ({
+			render: () => '<div>content</div>'
+		}));
+
+		render(Layout, { children });
+
+		const bannerText = 'No internet connection — changes are saved locally';
+		await expect.element(page.getByText(bannerText)).not.toBeInTheDocument();
+
+		window.dispatchEvent(new Event('offline'));
+		await expect.element(page.getByText(bannerText)).toBeVisible();
+
+		window.dispatchEvent(new Event('online'));
+		await expect.element(page.getByText(bannerText)).not.toBeInTheDocument();
+	});
 });
