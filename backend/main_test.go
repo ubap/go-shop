@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -108,5 +109,84 @@ func Test_SPAHandler(t *testing.T) {
 		require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 		require.Contains(t, rec.Body.String(), `"name":"Milk"`)
 		require.Contains(t, rec.Body.String(), itemID)
+	})
+}
+
+func Test_NewSPAHandler_PWAHeaders(t *testing.T) {
+	distFS := fstest.MapFS{
+		"index.html": {
+			Data: []byte(`<!doctype html><html><script>window.__INITIAL_DATA__ = null /* INJECT_INITIAL_DATA */;</script></html>`),
+		},
+		"service-worker.js": {
+			Data: []byte(`console.log("sw");`),
+		},
+		"manifest.webmanifest": {
+			Data: []byte(`{"name":"Shopping List"}`),
+		},
+		"_app/immutable/entry/app.js": {
+			Data: []byte(`export const ok = true;`),
+		},
+		"icons/icon-192.png": {
+			Data: []byte("fake-png-bytes"),
+		},
+	}
+	handler := newSPAHandler(distFS)
+
+	t.Run("Serves service worker with JS content-type and no-store cache headers", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/service-worker.js", nil)
+		rec := httptest.NewRecorder()
+
+		handler(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "application/javascript; charset=utf-8", rec.Header().Get("Content-Type"))
+		require.Equal(t, "no-cache, no-store, must-revalidate", rec.Header().Get("Cache-Control"))
+		require.Equal(t, `console.log("sw");`, rec.Body.String())
+	})
+
+	t.Run("Serves manifest with manifest+json content-type and no-cache", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil)
+		rec := httptest.NewRecorder()
+
+		handler(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "application/manifest+json; charset=utf-8", rec.Header().Get("Content-Type"))
+		require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+		require.Equal(t, `{"name":"Shopping List"}`, rec.Body.String())
+	})
+
+	t.Run("Serves immutable assets with long-lived immutable cache header", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/_app/immutable/entry/app.js", nil)
+		rec := httptest.NewRecorder()
+
+		handler(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+		require.Equal(t, `export const ok = true;`, rec.Body.String())
+	})
+
+	t.Run("Returns SPA index.html for directory paths instead of directory listing", func(t *testing.T) {
+		for _, dirPath := range []string{"/icons", "/icons/"} {
+			req := httptest.NewRequest(http.MethodGet, dirPath, nil)
+			rec := httptest.NewRecorder()
+
+			handler(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code, dirPath)
+			require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"), dirPath)
+			require.Contains(t, rec.Body.String(), "window.__INITIAL_DATA__", dirPath)
+		}
+	})
+
+	t.Run("Serves static icon file bytes", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/icons/icon-192.png", nil)
+		rec := httptest.NewRecorder()
+
+		handler(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "fake-png-bytes", rec.Body.String())
 	})
 }

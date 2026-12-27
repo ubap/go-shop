@@ -86,6 +86,10 @@ func SPAHandler() http.HandlerFunc {
 	if err != nil {
 		log.Fatal(err)
 	}
+	return newSPAHandler(distFS)
+}
+
+func newSPAHandler(distFS fs.FS) http.HandlerFunc {
 	fileServer := http.FileServer(http.FS(distFS))
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -93,11 +97,21 @@ func SPAHandler() http.HandlerFunc {
 		cleanPath := strings.TrimPrefix(originalPath, "/")
 		isFile := false
 		if cleanPath != "" {
-			if _, err := fs.Stat(distFS, cleanPath); err == nil {
+			if info, err := fs.Stat(distFS, cleanPath); err == nil && !info.IsDir() {
 				isFile = true
 			}
 		}
 		if isFile && originalPath != "/" && originalPath != "/index.html" {
+			switch {
+			case originalPath == "/service-worker.js":
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			case originalPath == "/manifest.webmanifest":
+				w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-cache")
+			case strings.HasPrefix(originalPath, "/_app/immutable/"):
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
