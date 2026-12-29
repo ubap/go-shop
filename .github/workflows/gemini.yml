@@ -5,19 +5,21 @@ on:
     types: [created]
   pull_request_review_comment:
     types: [created]
+  commit_comment:
+    types: [created]
   issues:
     types: [opened]
 
 concurrency:
-  group: gemini-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  group: gemini-${{ github.event.issue.number || github.event.pull_request.number || github.event.comment.commit_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   gemini:
-    # Triggered by "@gemini-cli <request>" from owners/members/collaborators
+    # Triggered by "@gemini <request>" from owners/members/collaborators
     if: |
-      (github.event_name == 'issues' && contains(github.event.issue.body, '@gemini-cli') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)) ||
-      (github.event_name != 'issues' && contains(github.event.comment.body, '@gemini-cli') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      (github.event_name == 'issues' && contains(github.event.issue.body, '@gemini') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)) ||
+      (github.event_name != 'issues' && contains(github.event.comment.body, '@gemini') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -26,15 +28,27 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # For commit comments, check out the commented commit
+          ref: ${{ github.event.comment.commit_id || '' }}
+          fetch-depth: 0
 
-      - name: Run Gemini CLI
+      - name: Run Gemini
         uses: google-github-actions/run-gemini-cli@v0
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           prompt: |
-            You are a helpful assistant for this repository (Go backend + frontend).
-            Fulfil the request that follows "@gemini-cli" in the triggering comment/issue:
+            You are a helpful code reviewer/assistant for this repository (Go backend + frontend).
+            Event: ${{ github.event_name }}
+            Repository: ${{ github.repository }}
+            Commit (if commit comment): ${{ github.event.comment.commit_id }}
+            File/line (if any): ${{ github.event.comment.path }}:${{ github.event.comment.line || github.event.comment.position }}
+            Request (follows "@gemini"):
             ${{ github.event.comment.body || github.event.issue.body }}
-            Respond by commenting on the issue/PR using the gh CLI.
+
+            Fulfil the request. If this is a commit comment, inspect that commit with
+            `git show <sha>` and reply with a comment on that commit:
+            `gh api repos/${{ github.repository }}/commits/<sha>/comments -f body="..."`.
+            Otherwise reply on the issue/PR with the gh CLI.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
