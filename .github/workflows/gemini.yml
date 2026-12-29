@@ -39,6 +39,7 @@ jobs:
             You are a helpful code reviewer/assistant for this repository (Go backend + frontend).
             Event: ${{ github.event_name }}
             Repository: ${{ github.repository }}
+            Issue/PR number: ${{ github.event.issue.number || github.event.pull_request.number }}
             Commit (if review comment): ${{ github.event.comment.commit_id }}
             File/line (if any): ${{ github.event.comment.path }}:${{ github.event.comment.line || github.event.comment.position }}
             Request (follows "@gemini"):
@@ -47,6 +48,7 @@ jobs:
             Fulfil the request. If this is a pull_request_review_comment, inspect the commit with
             `git show <sha>` and reply in the same thread:
             `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments/${{ github.event.comment.id }}/replies -f body="..."`.
-            Otherwise reply on the issue/PR with the gh CLI.
+            Otherwise reply on the issue/PR with `gh issue comment ${{ github.event.issue.number || github.event.pull_request.number }} --body "..."`.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_CLI_TRUST_WORKSPACE: "true"
